@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Progride.Api/Progride.Api.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/" />
+  <Folder Name="/src/Modules/Identidade/">
+    <Project Path="src/Modules/Identidade/Identidade.Application/Identidade.Application.csproj" />
+    <Project Path="src/Modules/Identidade/Identidade.Domain/Identidade.Domain.csproj" />
+    <Project Path="src/Modules/Identidade/Identidade.Infrastructure/Identidade.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Identidade.Tests/Identidade.Tests.csproj" />
+  </Folder>
+</Solution>
