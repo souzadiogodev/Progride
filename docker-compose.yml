@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: progride
+      POSTGRES_USER: progride
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-progride_dev}
+    ports:
+      - "127.0.0.1:5432:5432"   # só localhost — nunca expor o banco
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U progride -d progride"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: src/Progride.Api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Progride: Host=db;Database=progride;Username=progride;Password=${POSTGRES_PASSWORD:-progride_dev}
+      Jwt__Chave: ${JWT_CHAVE:?defina JWT_CHAVE no arquivo .env}
+      AplicarMigrationsAoIniciar: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  pgdata:
