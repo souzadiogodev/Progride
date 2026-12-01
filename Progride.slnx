@@ -30,5 +30,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Identidade.Tests/Identidade.Tests.csproj" />
     <Project Path="tests/Academia.Tests/Academia.Tests.csproj" />
+    <Project Path="tests/Treino.Tests/Treino.Tests.csproj" />
   </Folder>
 </Solution>

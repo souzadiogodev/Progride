@@ -2,6 +2,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Treino.Domain\Treino.Domain.csproj" />
+    <ProjectReference Include="..\..\Catalogo\Catalogo.Application\Catalogo.Application.csproj" />
+    <ProjectReference Include="..\..\Academia\Academia.Application\Academia.Application.csproj" />
+    <ProjectReference Include="..\..\Avaliacao\Avaliacao.Application\Avaliacao.Application.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

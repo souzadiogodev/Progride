@@ -4,6 +4,7 @@ using Avaliacao.Application;
 using Catalogo.Application;
 using Identidade.Application;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Treino.Application;
 
 namespace Progride.Api.Endpoints;
 
@@ -17,6 +18,7 @@ public static class Endpoints
     {
         try { return Results.Ok(await acao()); }
         catch (ArgumentException e) { return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
+        catch (ErroValidacao e) { return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
     }
 
     public static void MapIdentidade(this IEndpointRouteBuilder app)
@@ -89,6 +91,24 @@ public static class Endpoints
             Validar(() => s.CriarAsync(user.UsuarioId(), n, ct)));
         g.MapPost("/{id:guid}/resolver", async (Guid id, ClaimsPrincipal user, ServicoRestricoes s, CancellationToken ct) =>
             await s.ResolverAsync(user.UsuarioId(), id, ct) is { } r ? Results.Ok(r) : Results.NotFound());
+    }
+
+    public static void MapTreino(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/mesociclos").RequireAuthorization();
+        g.MapGet("/", async (ClaimsPrincipal user, ServicoMesociclos s, CancellationToken ct) =>
+            Results.Ok(await s.ListarAsync(user.UsuarioId(), ct)));
+        g.MapGet("/ativo", async (ClaimsPrincipal user, ServicoMesociclos s, CancellationToken ct) =>
+            await s.AtivoAsync(user.UsuarioId(), ct) is { } m ? Results.Ok(m) : Results.NoContent());
+        g.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, ServicoMesociclos s, CancellationToken ct) =>
+            await s.ObterAsync(user.UsuarioId(), id, ct) is { } m ? Results.Ok(m) : Results.NotFound());
+        g.MapPost("/", (NovoMesociclo n, ClaimsPrincipal user, ServicoMesociclos s, CancellationToken ct) =>
+            Validar(() => s.CriarAsync(user.UsuarioId(), n, ct)));
+        g.MapPost("/{id:guid}/ativar", async (Guid id, ClaimsPrincipal user, ServicoMesociclos s, CancellationToken ct) =>
+        {
+            try { return await s.AtivarAsync(user.UsuarioId(), id, ct) is { } r ? Results.Ok(r) : Results.NotFound(); }
+            catch (ArgumentException e) { return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
+        });
     }
 
     public record MotivoDto(string? Motivo);
