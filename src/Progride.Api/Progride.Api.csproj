@@ -2,6 +2,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Modules\Identidade\Identidade.Infrastructure\Identidade.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Catalogo\Catalogo.Infrastructure\Catalogo.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Academia\Academia.Infrastructure\Academia.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Avaliacao\Avaliacao.Infrastructure\Avaliacao.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Treino\Treino.Infrastructure\Treino.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>

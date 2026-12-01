@@ -2,13 +2,33 @@
   <Folder Name="/src/">
     <Project Path="src/Progride.Api/Progride.Api.csproj" />
   </Folder>
-  <Folder Name="/src/Modules/" />
   <Folder Name="/src/Modules/Identidade/">
-    <Project Path="src/Modules/Identidade/Identidade.Application/Identidade.Application.csproj" />
     <Project Path="src/Modules/Identidade/Identidade.Domain/Identidade.Domain.csproj" />
+    <Project Path="src/Modules/Identidade/Identidade.Application/Identidade.Application.csproj" />
     <Project Path="src/Modules/Identidade/Identidade.Infrastructure/Identidade.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Catalogo/">
+    <Project Path="src/Modules/Catalogo/Catalogo.Domain/Catalogo.Domain.csproj" />
+    <Project Path="src/Modules/Catalogo/Catalogo.Application/Catalogo.Application.csproj" />
+    <Project Path="src/Modules/Catalogo/Catalogo.Infrastructure/Catalogo.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Academia/">
+    <Project Path="src/Modules/Academia/Academia.Domain/Academia.Domain.csproj" />
+    <Project Path="src/Modules/Academia/Academia.Application/Academia.Application.csproj" />
+    <Project Path="src/Modules/Academia/Academia.Infrastructure/Academia.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Avaliacao/">
+    <Project Path="src/Modules/Avaliacao/Avaliacao.Domain/Avaliacao.Domain.csproj" />
+    <Project Path="src/Modules/Avaliacao/Avaliacao.Application/Avaliacao.Application.csproj" />
+    <Project Path="src/Modules/Avaliacao/Avaliacao.Infrastructure/Avaliacao.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Treino/">
+    <Project Path="src/Modules/Treino/Treino.Domain/Treino.Domain.csproj" />
+    <Project Path="src/Modules/Treino/Treino.Application/Treino.Application.csproj" />
+    <Project Path="src/Modules/Treino/Treino.Infrastructure/Treino.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Identidade.Tests/Identidade.Tests.csproj" />
+    <Project Path="tests/Academia.Tests/Academia.Tests.csproj" />
   </Folder>
 </Solution>

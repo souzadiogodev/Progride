@@ -1,7 +1,8 @@
-using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
-using Identidade.Application;
+using Academia.Infrastructure;
+using Avaliacao.Infrastructure;
+using Catalogo.Infrastructure;
 using Identidade.Infrastructure;
 using Identidade.Infrastructure.Persistencia;
 using Identidade.Infrastructure.Tokens;
@@ -9,10 +10,15 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Progride.Api.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddModuloIdentidade(builder.Configuration);
+builder.Services
+    .AddModuloIdentidade(builder.Configuration)
+    .AddModuloCatalogo(builder.Configuration)
+    .AddModuloAcademia(builder.Configuration)
+    .AddModuloAvaliacao(builder.Configuration);
 
 var jwt = builder.Configuration.GetSection(OpcoesJwt.Secao).Get<OpcoesJwt>() ?? new OpcoesJwt();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -47,7 +53,13 @@ var app = builder.Build();
 if (app.Configuration.GetValue("AplicarMigrationsAoIniciar", false))
 {
     using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<IdentidadeDbContext>().Database.MigrateAsync();
+    var sp = scope.ServiceProvider;
+    await sp.GetRequiredService<IdentidadeDbContext>().Database.MigrateAsync();
+    var catalogo = sp.GetRequiredService<CatalogoDbContext>();
+    await catalogo.Database.MigrateAsync();
+    await SemeadorCatalogo.SemearAsync(catalogo);
+    await sp.GetRequiredService<AcademiaDbContext>().Database.MigrateAsync();
+    await sp.GetRequiredService<AvaliacaoDbContext>().Database.MigrateAsync();
 }
 
 app.UseExceptionHandler();
@@ -56,34 +68,11 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapGet("/saude", () => Results.Ok(new { status = "ok" }));
-
-var auth = app.MapGroup("/auth").RequireRateLimiting("auth");
-
-auth.MapPost("/registrar", (RegistrarRequisicao req, ServicoAutenticacao s, CancellationToken ct) =>
-    Executar(() => s.RegistrarAsync(req, ct)));
-auth.MapPost("/login", (LoginRequisicao req, ServicoAutenticacao s, CancellationToken ct) =>
-    Executar(() => s.LoginAsync(req, ct)));
-app.MapPost("/auth/renovar", (RenovarRequisicao req, ServicoAutenticacao s, CancellationToken ct) =>
-    Executar(() => s.RenovarAsync(req, ct), StatusCodes.Status401Unauthorized));
-app.MapPost("/auth/sair", async (SairRequisicao req, ServicoAutenticacao s, CancellationToken ct) =>
-{
-    await s.SairAsync(req, ct);
-    return Results.NoContent();
-});
-
-app.MapGet("/eu", async (ClaimsPrincipal user, ServicoAutenticacao s, CancellationToken ct) =>
-{
-    var id = Guid.Parse(user.FindFirstValue(JwtRegisteredClaimNames.Sub)!);
-    var perfil = await s.ObterPerfilAsync(id, ct);
-    return perfil is null ? Results.NotFound() : Results.Ok(perfil);
-}).RequireAuthorization();
+app.MapIdentidade();
+app.MapCatalogo();
+app.MapAcademia();
+app.MapAvaliacao();
 
 app.Run();
-
-static async Task<IResult> Executar<T>(Func<Task<T>> acao, int statusErro = StatusCodes.Status400BadRequest)
-{
-    try { return Results.Ok(await acao()); }
-    catch (ErroAutenticacao e) { return Results.Problem(e.Message, statusCode: statusErro); }
-}
 
 public partial class Program;
