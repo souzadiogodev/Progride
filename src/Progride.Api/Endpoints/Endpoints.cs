@@ -4,6 +4,7 @@ using Avaliacao.Application;
 using Catalogo.Application;
 using Identidade.Application;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Progressao.Application;
 using Treino.Application;
 
 namespace Progride.Api.Endpoints;
@@ -19,6 +20,30 @@ public static class Endpoints
         try { return Results.Ok(await acao()); }
         catch (ArgumentException e) { return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
         catch (ErroValidacao e) { return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
+    }
+
+    /// <summary>Como <see cref="Validar{T}"/>, mas null vira 404.</summary>
+    public static async Task<IResult> ValidarOuNaoEncontrado<T>(Func<Task<T?>> acao) where T : class
+    {
+        try { return await acao() is { } r ? Results.Ok(r) : Results.NotFound(); }
+        catch (ArgumentException e) { return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
+        catch (ErroValidacao e) { return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
+    }
+
+    /// <summary>M2: motor de progressão e revisão (T09, RN-043 a RN-049G).</summary>
+    public static void MapProgressao(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/progressao").RequireAuthorization();
+        g.MapGet("/pendente", async (ClaimsPrincipal user, ServicoProgressao s, CancellationToken ct) =>
+            await s.PendenteAsync(user.UsuarioId(), ct) is { } p ? Results.Ok(p) : Results.NoContent());
+        g.MapGet("/revisao", (Guid? mesocicloId, int? semana, ClaimsPrincipal user, ServicoProgressao s, CancellationToken ct) =>
+            ValidarOuNaoEncontrado(() => s.RevisaoAsync(user.UsuarioId(), mesocicloId, semana, ct)));
+        g.MapPost("/decisoes/{id:guid}", (Guid id, AcaoDecisaoDto acao, ClaimsPrincipal user, ServicoProgressao s, CancellationToken ct) =>
+            ValidarOuNaoEncontrado(() => s.DecidirAsync(user.UsuarioId(), id, acao, ct)));
+        g.MapPost("/mesociclos/{id:guid}/semanas/{semana:int}/aceitar-todas", (Guid id, int semana, ClaimsPrincipal user, ServicoProgressao s, CancellationToken ct) =>
+            Validar(async () => new { aceitas = await s.AceitarTodasAsync(user.UsuarioId(), id, semana, ct) }));
+        g.MapPost("/mesociclos/{id:guid}/proximo-mes", (Guid id, ClaimsPrincipal user, ServicoProgressao s, CancellationToken ct) =>
+            ValidarOuNaoEncontrado(() => s.GerarProximoMesAsync(user.UsuarioId(), id, ct)));
     }
 
     public static void MapIdentidade(this IEndpointRouteBuilder app)

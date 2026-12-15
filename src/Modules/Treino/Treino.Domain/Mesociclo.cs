@@ -162,6 +162,39 @@ public class Mesociclo
         }
     }
 
+    public const decimal CargaMaxKg = 9999.99m;
+
+    /// <summary>
+    /// RN-028B: a progressão aprovada (T09) troca só as cargas das séries informadas da semana.
+    /// Em semana já iniciada, só exercícios ainda não executados nela. Gera nova versão.
+    /// </summary>
+    public void AjustarCargas(int semana, IReadOnlyDictionary<Guid, decimal?> cargas, IReadOnlySet<Guid> exerciciosExecutados, DateOnly hoje)
+    {
+        if (Status == StatusMesociclo.Encerrado) throw new ArgumentException("Mesociclo encerrado não pode ser alterado.");
+        if (cargas.Count == 0) return;
+        var travada = semana <= UltimaSemanaTravada(hoje);
+        var encontradas = 0;
+        foreach (var ex in Sessoes.SelectMany(s => s.Exercicios))
+        {
+            var series = ex.Series.Where(x => x.SemanaNumero == semana && cargas.ContainsKey(x.Id)).ToList();
+            if (series.Count == 0) continue;
+            if (travada && exerciciosExecutados.Contains(ex.Id))
+                throw new ArgumentException("Este exercício já foi feito nesta semana: a carga não muda mais.");
+            foreach (var serie in series)
+            {
+                var carga = cargas[serie.Id];
+                if (carga is < 0 or > CargaMaxKg) throw new ArgumentException("Carga fora do limite.");
+                serie.CargaKg = carga;
+                serie.AtualizadoEm = DateTimeOffset.UtcNow;
+                encontradas++;
+            }
+            ex.AtualizadoEm = DateTimeOffset.UtcNow;
+        }
+        if (encontradas != cargas.Count) throw new ArgumentException("Série não encontrada nesta semana do mesociclo.");
+        Versao++;
+        AtualizadoEm = DateTimeOffset.UtcNow;
+    }
+
     /// <summary>Semana corrente (1..total) pela data de início; null se ainda não começou ou já terminou.</summary>
     public int? SemanaEm(DateOnly hoje)
     {

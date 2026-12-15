@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Progressao.Infrastructure;
 using Progride.Api.Endpoints;
 using Treino.Infrastructure;
 
@@ -20,7 +21,8 @@ builder.Services
     .AddModuloCatalogo(builder.Configuration)
     .AddModuloAcademia(builder.Configuration)
     .AddModuloAvaliacao(builder.Configuration)
-    .AddModuloTreino(builder.Configuration);
+    .AddModuloTreino(builder.Configuration)
+    .AddModuloProgressao(builder.Configuration);
 
 var jwt = builder.Configuration.GetSection(OpcoesJwt.Secao).Get<OpcoesJwt>() ?? new OpcoesJwt();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -71,6 +73,7 @@ if (app.Configuration.GetValue("AplicarMigrationsAoIniciar", false))
     await sp.GetRequiredService<AcademiaDbContext>().Database.MigrateAsync();
     await sp.GetRequiredService<AvaliacaoDbContext>().Database.MigrateAsync();
     await sp.GetRequiredService<TreinoDbContext>().Database.MigrateAsync();
+    await sp.GetRequiredService<ProgressaoDbContext>().Database.MigrateAsync();
 }
 
 app.UseExceptionHandler();
@@ -86,6 +89,7 @@ app.MapAcademia();
 app.MapAvaliacao();
 app.MapTreino();
 app.MapExecucao();
+app.MapProgressao();
 
 app.Run();
 

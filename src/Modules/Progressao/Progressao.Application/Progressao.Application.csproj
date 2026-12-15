@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Progressao.Domain\Progressao.Domain.csproj" />
+    <ProjectReference Include="..\..\Treino\Treino.Application\Treino.Application.csproj" />
+    <ProjectReference Include="..\..\Academia\Academia.Application\Academia.Application.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

@@ -207,6 +207,12 @@ internal class RepositorioExecucao(TreinoDbContext db) : IRepositorioExecucao
     public Task<List<SessaoExecutada>> SessoesDesdeAsync(Guid clienteId, DateTimeOffset desde, CancellationToken ct) =>
         db.SessoesExecutadas.AsNoTracking().Where(s => s.ClienteId == clienteId && s.IniciadaEm >= desde).ToListAsync(ct);
 
+    public Task<List<SessaoExecutada>> SessoesDoMesocicloAsync(Guid clienteId, Guid mesocicloId, CancellationToken ct) =>
+        (from se in db.SessoesExecutadas
+         join s in db.Set<Sessao>() on se.SessaoId equals s.Id
+         where se.ClienteId == clienteId && s.MesocicloId == mesocicloId
+         select se).AsNoTracking().ToListAsync(ct);
+
     public Task<List<SerieExecutada>> SeriesDasSessoesAsync(IReadOnlyCollection<Guid> sessaoIds, CancellationToken ct) =>
         db.SeriesExecutadas.AsNoTracking().Where(s => sessaoIds.Contains(s.SessaoExecutadaId)).ToListAsync(ct);
 
@@ -224,6 +230,7 @@ public static class DependencyInjection
         services.AddScoped<ServicoMesociclos>();
         services.AddScoped<IRepositorioExecucao, RepositorioExecucao>();
         services.AddScoped<ServicoExecucao>();
+        services.AddScoped<ITreinoParaProgressao, PortaProgressao>();
         return services;
     }
 }

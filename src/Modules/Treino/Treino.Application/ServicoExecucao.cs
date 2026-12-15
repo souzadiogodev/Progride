@@ -55,6 +55,7 @@ public interface IRepositorioExecucao
     /// <summary>INSERT ... ON CONFLICT (id) DO NOTHING. True se inseriu.</summary>
     Task<bool> InserirDorSeNovaAsync(OcorrenciaDor d, CancellationToken ct);
     Task<List<SessaoExecutada>> SessoesDesdeAsync(Guid clienteId, DateTimeOffset desde, CancellationToken ct);
+    Task<List<SessaoExecutada>> SessoesDoMesocicloAsync(Guid clienteId, Guid mesocicloId, CancellationToken ct);
     Task<List<SerieExecutada>> SeriesDasSessoesAsync(IReadOnlyCollection<Guid> sessaoIds, CancellationToken ct);
     Task SalvarAsync(CancellationToken ct);
 }
@@ -277,7 +278,16 @@ public class ServicoExecucao(IRepositorioExecucao repo, TimeProvider relogio)
     public async Task<List<SessaoComSeriesDto>> RecentesAsync(Guid clienteId, int dias, CancellationToken ct)
     {
         dias = Math.Clamp(dias, 1, 120);
-        var sessoes = await repo.SessoesDesdeAsync(clienteId, relogio.GetUtcNow().AddDays(-dias), ct);
+        return await ComSeriesEfetivasAsync(await repo.SessoesDesdeAsync(clienteId, relogio.GetUtcNow().AddDays(-dias), ct), ct);
+    }
+
+    /// <summary>Execução de um mesociclo inteiro (motor de progressão, RN-042D/RN-046).</summary>
+    public async Task<List<SessaoComSeriesDto>> DoMesocicloAsync(Guid clienteId, Guid mesocicloId, CancellationToken ct) =>
+        await ComSeriesEfetivasAsync(await repo.SessoesDoMesocicloAsync(clienteId, mesocicloId, ct), ct);
+
+    /// <summary>Mais recente primeiro; a correção substitui o original (RN-038).</summary>
+    private async Task<List<SessaoComSeriesDto>> ComSeriesEfetivasAsync(List<SessaoExecutada> sessoes, CancellationToken ct)
+    {
         var series = await repo.SeriesDasSessoesAsync(sessoes.Select(s => s.Id).ToList(), ct);
         var corrigidas = series.Where(s => s.CorrigeSerieId.HasValue).Select(s => s.CorrigeSerieId!.Value).ToHashSet();
         var efetivasPorSessao = series.Where(x => !corrigidas.Contains(x.Id)).ToLookup(x => x.SessaoExecutadaId);

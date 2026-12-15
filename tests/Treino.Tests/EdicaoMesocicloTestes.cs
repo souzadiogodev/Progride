@@ -158,4 +158,55 @@ public class EdicaoMesocicloTestes(PostgresFixture pg) : IClassFixture<PostgresF
         var edicao = ParaEdicao(m) with { DataInicio = m.DataInicio.AddDays(7) };
         await Assert.ThrowsAsync<ArgumentException>(() => ComServicoAsync(s => s.EditarAsync(_cliente, m.Id, edicao, default)));
     }
+
+    // ---- RN-028B: progressão aprovada ajusta cargas da semana atual (só exercícios ainda não feitos) ----
+
+    private async Task AjustarAsync(Guid mesocicloId, int semana, Dictionary<Guid, decimal?> cargas)
+    {
+        await using var db = pg.NovoContexto();
+        var relogio = new RelogioFixo(Agora);
+        var mesociclos = new ServicoMesociclos(new RepositorioMesociclos(db), new CatalogoFalso(Supino, Rosca, Triceps),
+            new AcademiaFalsa(), new RestricoesFalsas(), relogio);
+        var porta = new PortaProgressao(mesociclos, new ServicoExecucao(new RepositorioExecucao(db), relogio), new RepositorioMesociclos(db), relogio);
+        await porta.AjustarCargasAsync(_cliente, mesocicloId, semana, cargas, default);
+    }
+
+    private async Task RegistrarSerieAsync(MesocicloDto m, ExercicioPrescritoDto ex, int semana)
+    {
+        await using var db = pg.NovoContexto();
+        var servico = new ServicoExecucao(new RepositorioExecucao(db), new RelogioFixo(Agora));
+        var sessaoExec = Guid.NewGuid();
+        var serie = ex.Series.First(x => x.Semana == semana);
+        var r = await servico.ReceberLoteAsync(_cliente, new LoteExecucao(
+            [new SessaoExecutadaDto(sessaoExec, m.Sessoes[0].Id, semana, Agora.AddHours(-1), null, "em_andamento", m.Versao)],
+            [new SerieExecutadaDto(Guid.NewGuid(), sessaoExec, serie.Id, ex.ExercicioId, 1, serie.CargaKg, 9, null, "apertado", "realizada", null, null, Agora.AddMinutes(-50))]), default);
+        Assert.Empty(r.Rejeitadas);
+    }
+
+    [Fact]
+    public async Task RN028B_ajusta_carga_na_semana_atual_de_exercicio_ainda_nao_feito()
+    {
+        var m = await CriarAtivoNaSemana2Async();
+        var rosca = m.Sessoes[0].Exercicios.Single(e => e.ExercicioId == Rosca.Id);
+        var serie = rosca.Series.Single(x => x.Semana == 2);
+
+        await AjustarAsync(m.Id, 2, new() { [serie.Id] = 14m });
+
+        var depois = (await ComServicoAsync(s => s.ObterAsync(_cliente, m.Id, default)))!;
+        Assert.Equal(14m, depois.Sessoes[0].Exercicios.Single(e => e.Id == rosca.Id).Series.Single(x => x.Id == serie.Id).CargaKg);
+        Assert.Equal(m.Versao + 1, depois.Versao);
+    }
+
+    [Fact]
+    public async Task RN028B_exercicio_ja_feito_na_semana_nao_muda_a_carga()
+    {
+        var m = await CriarAtivoNaSemana2Async();
+        var supino = m.Sessoes[0].Exercicios.Single(e => e.ExercicioId == Supino.Id);
+        await RegistrarSerieAsync(m, supino, 2);
+
+        var serie = supino.Series.First(x => x.Semana == 2);
+        await Assert.ThrowsAsync<ErroValidacao>(() => AjustarAsync(m.Id, 2, new() { [serie.Id] = 30m }));
+        // semana futura continua livre
+        await AjustarAsync(m.Id, 3, new() { [supino.Series.First(x => x.Semana == 3).Id] = 30m });
+    }
 }

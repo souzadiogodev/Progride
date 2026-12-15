@@ -22,6 +22,11 @@
     <Project Path="src/Modules/Avaliacao/Avaliacao.Application/Avaliacao.Application.csproj" />
     <Project Path="src/Modules/Avaliacao/Avaliacao.Infrastructure/Avaliacao.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Progressao/">
+    <Project Path="src/Modules/Progressao/Progressao.Domain/Progressao.Domain.csproj" />
+    <Project Path="src/Modules/Progressao/Progressao.Application/Progressao.Application.csproj" />
+    <Project Path="src/Modules/Progressao/Progressao.Infrastructure/Progressao.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Treino/">
     <Project Path="src/Modules/Treino/Treino.Domain/Treino.Domain.csproj" />
     <Project Path="src/Modules/Treino/Treino.Application/Treino.Application.csproj" />
@@ -30,6 +35,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Identidade.Tests/Identidade.Tests.csproj" />
     <Project Path="tests/Academia.Tests/Academia.Tests.csproj" />
+    <Project Path="tests/Progressao.Tests/Progressao.Tests.csproj" />
     <Project Path="tests/Treino.Tests/Treino.Tests.csproj" />
   </Folder>
 </Solution>
