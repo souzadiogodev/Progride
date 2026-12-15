@@ -17,7 +17,8 @@ public record NovoMesociclo(
 
 public record NovaSemana(int Numero, string Tipo, string? Observacao);
 
-public record NovaSessao(string Nome, int? DiaSemanaSugerido, string? Observacao, List<NovoExercicioPrescrito> Exercicios);
+/// <summary>Id informado = sessão existente (edição, RN-028); sem id = nova.</summary>
+public record NovaSessao(string Nome, int? DiaSemanaSugerido, string? Observacao, List<NovoExercicioPrescrito> Exercicios, Guid? Id = null);
 
 public record NovoExercicioPrescrito(
     Guid ExercicioId,
@@ -30,9 +31,20 @@ public record NovoExercicioPrescrito(
     string? LimiteEsforco,
     string? Observacao,
     Guid? SubstitutoId,
-    List<NovaSerie> Series);
+    List<NovaSerie> Series,
+    Guid? Id = null);
 
 public record NovaSerie(int Semana, int Numero, string? Tipo, decimal? CargaKg);
+
+/// <summary>Edição do mesociclo (T08). O número não muda; a prescrição das semanas iniciadas é preservada (RN-028).</summary>
+public record EdicaoMesocicloDto(
+    string Fase,
+    int SemanasTotal,
+    DateOnly DataInicio,
+    string? Briefing,
+    JsonElement? Metas,
+    List<NovaSemana> Semanas,
+    List<NovaSessao> Sessoes);
 
 // ---- Saída ----
 
@@ -47,6 +59,8 @@ public record MesocicloDto(
     int SemanasTotal,
     DateOnly DataInicio,
     int? SemanaAtual,
+    /// <summary>RN-028: semanas 1..N não podem ser editadas (0 = nenhuma).</summary>
+    int UltimaSemanaTravada,
     string? Briefing,
     JsonElement? Metas,
     string EscalaEsforco,

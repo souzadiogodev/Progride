@@ -18,6 +18,14 @@ public class TreinoDbContext(DbContextOptions<TreinoDbContext> options) : DbCont
     {
         b.HasDefaultSchema(Schema);
 
+        // Ids sempre gerados no C# (Guid v7 ou no app): sem isso o EF trataria filhos novos
+        // adicionados a um agregado carregado como existentes (UPDATE em vez de INSERT) na edição (RN-028).
+        b.Entity<Mesociclo>().Property(x => x.Id).ValueGeneratedNever();
+        b.Entity<Semana>().Property(x => x.Id).ValueGeneratedNever();
+        b.Entity<Sessao>().Property(x => x.Id).ValueGeneratedNever();
+        b.Entity<ExercicioPrescrito>().Property(x => x.Id).ValueGeneratedNever();
+        b.Entity<SeriePrescrita>().Property(x => x.Id).ValueGeneratedNever();
+
         b.Entity<Mesociclo>(e =>
         {
             e.ToTable("mesociclo", t =>

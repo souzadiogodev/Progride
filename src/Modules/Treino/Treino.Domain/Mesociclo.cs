@@ -44,6 +44,11 @@ public static class TiposIntensidade
     public const string Livre = "livre";
 }
 
+/// <summary>Nova versão da prescrição, já validada pela Application.</summary>
+public sealed record EdicaoMesociclo(
+    string Fase, int SemanasTotal, DateOnly DataInicio, string? Briefing, string? Metas,
+    IReadOnlyList<Semana> Semanas, IReadOnlyList<Sessao> Sessoes);
+
 public class Mesociclo
 {
     public const int SemanasMin = 1;
@@ -85,6 +90,78 @@ public class Mesociclo
         AtualizadoEm = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// RN-028: última semana cuja prescrição está travada (já iniciada). 0 = nada travado.
+    /// Só o mesociclo ativo trava semanas; rascunho/publicado ainda não foram executados.
+    /// </summary>
+    public int UltimaSemanaTravada(DateOnly hoje)
+    {
+        if (Status != StatusMesociclo.Ativo || hoje < DataInicio) return 0;
+        return SemanaEm(hoje) ?? SemanasTotal;
+    }
+
+    /// <summary>
+    /// RN-028: aplica a edição preservando a prescrição das semanas já iniciadas e gera nova versão.
+    /// Dados do exercício (faixa, descanso, limite, observação) valem a partir da próxima sessão
+    /// (RN-039E; decisão do desenvolvedor em 15/12/2026). Sessões e exercícios são casados por id
+    /// para manter as referências da execução.
+    /// </summary>
+    public void Editar(EdicaoMesociclo e, DateOnly hoje)
+    {
+        if (Status == StatusMesociclo.Encerrado) throw new ArgumentException("Mesociclo encerrado não pode ser editado.");
+        var travada = UltimaSemanaTravada(hoje);
+        if (travada > 0)
+        {
+            if (e.DataInicio != DataInicio) throw new ArgumentException("A data de início não pode mudar depois que o mesociclo começou.");
+            if (e.SemanasTotal < travada) throw new ArgumentException($"O mesociclo já está na semana {travada}: não pode ter menos semanas.");
+        }
+
+        Fase = e.Fase;
+        SemanasTotal = e.SemanasTotal;
+        DataInicio = e.DataInicio;
+        Briefing = e.Briefing;
+        Metas = e.Metas;
+        MesclarSemanas(e.Semanas, travada);
+        MesclarSessoes(e.Sessoes, travada);
+
+        Versao++;
+        AtualizadoEm = DateTimeOffset.UtcNow;
+    }
+
+    private void MesclarSemanas(IReadOnlyList<Semana> novas, int travada)
+    {
+        Semanas.RemoveAll(s => s.Numero > SemanasTotal);
+        foreach (var nova in novas)
+        {
+            var atual = Semanas.Find(s => s.Numero == nova.Numero);
+            if (atual is null) Semanas.Add(nova);
+            else if (nova.Numero > travada) atual.Redefinir(nova.Tipo, nova.Observacao);
+        }
+    }
+
+    private void MesclarSessoes(IReadOnlyList<Sessao> novas, int travada)
+    {
+        var ids = novas.Select(s => s.Id).ToHashSet();
+        foreach (var removida in Sessoes.Where(s => !ids.Contains(s.Id)))
+            if (removida.Exercicios.Any(x => x.TemSerieAte(travada)))
+                throw new ArgumentException($"A sessão {removida.Nome} já tem semana iniciada e não pode ser removida.");
+        Sessoes.RemoveAll(s => !ids.Contains(s.Id));
+
+        foreach (var nova in novas)
+        {
+            var atual = Sessoes.Find(s => s.Id == nova.Id);
+            if (atual is null)
+            {
+                foreach (var ex in nova.Exercicios) ex.Series.RemoveAll(s => s.SemanaNumero <= travada);
+                Sessoes.Add(nova);
+            }
+            else
+            {
+                atual.Mesclar(nova, travada);
+            }
+        }
+    }
+
     /// <summary>Semana corrente (1..total) pela data de início; null se ainda não começou ou já terminou.</summary>
     public int? SemanaEm(DateOnly hoje)
     {
@@ -103,6 +180,14 @@ public class Semana
     public string? Observacao { get; set; }
     public DateTimeOffset CriadoEm { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset AtualizadoEm { get; set; } = DateTimeOffset.UtcNow;
+
+    public void Redefinir(string tipo, string? observacao)
+    {
+        if (Tipo == tipo && Observacao == observacao) return;
+        Tipo = tipo;
+        Observacao = observacao;
+        AtualizadoEm = DateTimeOffset.UtcNow;
+    }
 }
 
 public class Sessao
@@ -117,6 +202,35 @@ public class Sessao
     public List<ExercicioPrescrito> Exercicios { get; set; } = [];
     public DateTimeOffset CriadoEm { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset AtualizadoEm { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>RN-028: atualiza a sessão; séries das semanas até <paramref name="travada"/> ficam como estão.</summary>
+    internal void Mesclar(Sessao nova, int travada)
+    {
+        Nome = nova.Nome;
+        Ordem = nova.Ordem;
+        DiaSemanaSugerido = nova.DiaSemanaSugerido;
+        Observacao = nova.Observacao;
+        AtualizadoEm = DateTimeOffset.UtcNow;
+
+        var ids = nova.Exercicios.Select(e => e.Id).ToHashSet();
+        if (Exercicios.Any(e => !ids.Contains(e.Id) && e.TemSerieAte(travada)))
+            throw new ArgumentException($"Sessão {Nome}: um exercício com semana já iniciada não pode ser removido.");
+        Exercicios.RemoveAll(e => !ids.Contains(e.Id));
+
+        foreach (var ne in nova.Exercicios)
+        {
+            var atual = Exercicios.Find(e => e.Id == ne.Id);
+            if (atual is null)
+            {
+                ne.Series.RemoveAll(s => s.SemanaNumero <= travada);
+                Exercicios.Add(ne);
+            }
+            else
+            {
+                atual.Mesclar(ne, travada);
+            }
+        }
+    }
 }
 
 public class ExercicioPrescrito
@@ -140,6 +254,31 @@ public class ExercicioPrescrito
     public List<SeriePrescrita> Series { get; set; } = [];
     public DateTimeOffset CriadoEm { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset AtualizadoEm { get; set; } = DateTimeOffset.UtcNow;
+
+    public bool TemSerieAte(int semana) => Series.Any(s => s.SemanaNumero <= semana);
+
+    /// <summary>RN-028: troca só as séries das semanas futuras; o exercício do catálogo não muda.</summary>
+    internal void Mesclar(ExercicioPrescrito novo, int travada)
+    {
+        if (novo.ExercicioId != ExercicioId && TemSerieAte(travada))
+            throw new ArgumentException("Um exercício com semana já iniciada não pode ser trocado; adicione outro.");
+        ExercicioId = novo.ExercicioId;
+        Ordem = novo.Ordem;
+        GrupoSuperset = novo.GrupoSuperset;
+        RepsMin = novo.RepsMin;
+        RepsMax = novo.RepsMax;
+        TempoMinSeg = novo.TempoMinSeg;
+        TempoMaxSeg = novo.TempoMaxSeg;
+        DescansoSeg = novo.DescansoSeg;
+        LimiteEsforco = novo.LimiteEsforco;
+        Cadencia = novo.Cadencia;
+        Observacao = novo.Observacao;
+        SubstitutoId = novo.SubstitutoId;
+        AtualizadoEm = DateTimeOffset.UtcNow;
+
+        Series.RemoveAll(s => s.SemanaNumero > travada);
+        Series.AddRange(novo.Series.Where(s => s.SemanaNumero > travada));
+    }
 }
 
 /// <summary>Uma linha por série por semana (pirâmide, back-off e deload diferentes por semana).</summary>

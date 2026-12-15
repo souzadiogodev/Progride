@@ -104,6 +104,11 @@ public static class Endpoints
             await s.ObterAsync(user.UsuarioId(), id, ct) is { } m ? Results.Ok(m) : Results.NotFound());
         g.MapPost("/", (NovoMesociclo n, ClaimsPrincipal user, ServicoMesociclos s, CancellationToken ct) =>
             Validar(() => s.CriarAsync(user.UsuarioId(), n, ct)));
+        g.MapPut("/{id:guid}", async (Guid id, EdicaoMesocicloDto e, ClaimsPrincipal user, ServicoMesociclos s, CancellationToken ct) =>
+        {
+            try { return await s.EditarAsync(user.UsuarioId(), id, e, ct) is { } r ? Results.Ok(r) : Results.NotFound(); }
+            catch (Exception ex) when (ex is ErroValidacao or ArgumentException) { return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest); }
+        });
         g.MapPost("/{id:guid}/ativar", async (Guid id, ClaimsPrincipal user, ServicoMesociclos s, CancellationToken ct) =>
         {
             try { return await s.AtivarAsync(user.UsuarioId(), id, ct) is { } r ? Results.Ok(r) : Results.NotFound(); }

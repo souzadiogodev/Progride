@@ -26,7 +26,6 @@ namespace Treino.Infrastructure.Migrations
             modelBuilder.Entity("Treino.Domain.ExercicioPrescrito", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -109,7 +108,6 @@ namespace Treino.Infrastructure.Migrations
             modelBuilder.Entity("Treino.Domain.Mesociclo", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -212,7 +210,6 @@ namespace Treino.Infrastructure.Migrations
             modelBuilder.Entity("Treino.Domain.Semana", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -344,7 +341,6 @@ namespace Treino.Infrastructure.Migrations
             modelBuilder.Entity("Treino.Domain.SeriePrescrita", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -414,7 +410,6 @@ namespace Treino.Infrastructure.Migrations
             modelBuilder.Entity("Treino.Domain.Sessao", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 

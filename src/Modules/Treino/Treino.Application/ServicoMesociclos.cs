@@ -27,32 +27,12 @@ public class ServicoMesociclos(
 {
     public async Task<MesocicloCriadoDto> CriarAsync(Guid clienteId, NovoMesociclo n, CancellationToken ct)
     {
-        var avisos = new List<string>();
-
-        // RN-020
-        if (n.SemanasTotal is < Mesociclo.SemanasMin or > Mesociclo.SemanasMax)
-            throw new ErroValidacao($"O mesociclo deve ter de {Mesociclo.SemanasMin} a {Mesociclo.SemanasMax} semanas.");
-        var fase = (n.Fase ?? "").Trim().ToLowerInvariant();
-        if (!Fases.Padrao.Contains(fase))
-            throw new ErroValidacao($"Fase inválida: '{n.Fase}'. Use: {string.Join(", ", Fases.Padrao)}.");
+        MontadorPrescricao.ValidarCabecalho(n.Fase, n.SemanasTotal, out var fase);
         if (n.Numero < 1) throw new ErroValidacao("Número do mesociclo inválido.");
         if (await repo.NumeroExisteAsync(clienteId, n.Numero, ct))
             throw new ErroValidacao($"Já existe o mesociclo {n.Numero}.");
-
-        // RN-022: uma definição por semana
-        var semanas = n.Semanas ?? [];
-        if (semanas.Any(s => s.Numero < 1 || s.Numero > n.SemanasTotal) || semanas.Select(s => s.Numero).Distinct().Count() != semanas.Count)
-            throw new ErroValidacao("Semanas fora do intervalo ou repetidas.");
-        if (semanas.Any(s => s.Tipo is not (TiposSemana.Normal or TiposSemana.Deload)))
-            throw new ErroValidacao("Tipo de semana deve ser 'normal' ou 'deload'.");
-
-        if (n.Sessoes is not { Count: > 0 }) throw new ErroValidacao("O mesociclo precisa de pelo menos uma sessão.");
-
-        var ids = n.Sessoes.SelectMany(s => s.Exercicios ?? []).SelectMany(e => new[] { e.ExercicioId, e.SubstitutoId ?? Guid.Empty })
-            .Where(id => id != Guid.Empty);
-        var exercicios = await catalogo.ObterAsync(ids, ct);
-        var evitados = await academia.ExerciciosEvitadosAsync(clienteId, ct);
-        var degraus = await academia.DegrausAsync(clienteId, ct);
+        // Criação sempre gera ids novos: ids da entrada só valem para editar o próprio mesociclo.
+        var sessoes = (n.Sessoes ?? []).Select(s => s with { Id = null, Exercicios = (s.Exercicios ?? []).Select(e => e with { Id = null }).ToList() }).ToList();
 
         var m = new Mesociclo
         {
@@ -64,88 +44,55 @@ public class ServicoMesociclos(
             SemanasTotal = n.SemanasTotal,
             DataInicio = n.DataInicio,
             Briefing = n.Briefing?.Trim(),
-            Metas = n.Metas is { ValueKind: JsonValueKind.Object } metas ? metas.GetRawText() : null,
+            Metas = MetasJson(n.Metas),
         };
 
-        for (var i = 1; i <= n.SemanasTotal; i++)
-        {
-            var def = semanas.FirstOrDefault(s => s.Numero == i);
-            m.Semanas.Add(new Semana { MesocicloId = m.Id, Numero = i, Tipo = def?.Tipo ?? TiposSemana.Normal, Observacao = def?.Observacao?.Trim() });
-        }
-
-        var ordemSessao = 0;
-        foreach (var ns in n.Sessoes)
-        {
-            if (string.IsNullOrWhiteSpace(ns.Nome)) throw new ErroValidacao("Toda sessão precisa de nome.");
-            if (ns.DiaSemanaSugerido is < 1 or > 7) throw new ErroValidacao($"Dia da semana inválido na sessão {ns.Nome}.");
-            var sessao = new Sessao { MesocicloId = m.Id, Nome = ns.Nome.Trim(), Ordem = ++ordemSessao, DiaSemanaSugerido = ns.DiaSemanaSugerido, Observacao = ns.Observacao?.Trim() };
-
-            var ordemEx = 0;
-            foreach (var ne in ns.Exercicios ?? [])
-            {
-                if (!exercicios.TryGetValue(ne.ExercicioId, out var ex))
-                    throw new ErroValidacao($"Exercício {ne.ExercicioId} não existe no catálogo.");
-                // RN-014: exercício evitado não pode ser prescrito
-                if (evitados.Contains(ex.Id))
-                    throw new ErroValidacao($"\"{ex.Nome}\" está na sua lista de exercícios evitados.");
-                if (ne.SubstitutoId is { } sub && !exercicios.ContainsKey(sub))
-                    throw new ErroValidacao($"Substituto de \"{ex.Nome}\" não existe no catálogo.");
-
-                var limite = ne.LimiteEsforco ?? LimitesEsforco.PodeNoTalo;
-                if (!LimitesEsforco.Todos.Contains(limite)) throw new ErroValidacao($"Limite de esforço inválido em \"{ex.Nome}\".");
-                ValidarFaixa(ex, ne);
-
-                var prescrito = new ExercicioPrescrito
-                {
-                    SessaoId = sessao.Id,
-                    ExercicioId = ex.Id,
-                    Ordem = ++ordemEx,
-                    GrupoSuperset = string.IsNullOrWhiteSpace(ne.GrupoSuperset) ? null : ne.GrupoSuperset.Trim().ToUpperInvariant(),
-                    RepsMin = ne.RepsMin,
-                    RepsMax = ne.RepsMax,
-                    TempoMinSeg = ne.TempoMinSeg,
-                    TempoMaxSeg = ne.TempoMaxSeg,
-                    DescansoSeg = ne.DescansoSeg,
-                    LimiteEsforco = limite,
-                    Observacao = ne.Observacao?.Trim(),
-                    SubstitutoId = ne.SubstitutoId,
-                };
-
-                foreach (var grupo in (ne.Series ?? []).GroupBy(s => s.Semana))
-                {
-                    if (grupo.Key < 1 || grupo.Key > n.SemanasTotal)
-                        throw new ErroValidacao($"\"{ex.Nome}\" tem série na semana {grupo.Key}, fora do mesociclo.");
-                    var numeros = grupo.Select(s => s.Numero).Order().ToList();
-                    if (!numeros.SequenceEqual(Enumerable.Range(1, numeros.Count)))
-                        throw new ErroValidacao($"\"{ex.Nome}\", semana {grupo.Key}: séries devem ser numeradas de 1 a {numeros.Count}.");
-
-                    foreach (var s in grupo.OrderBy(s => s.Numero))
-                    {
-                        var tipo = s.Tipo ?? TiposSerie.Trabalho;
-                        if (!TiposSerie.Todos.Contains(tipo)) throw new ErroValidacao($"Tipo de série inválido em \"{ex.Nome}\".");
-                        var carga = AjustarCarga(ex, s.CargaKg, degraus, grupo.Key, s.Numero, avisos);
-                        prescrito.Series.Add(new SeriePrescrita
-                        {
-                            ExercicioPrescritoId = prescrito.Id,
-                            SemanaNumero = grupo.Key,
-                            NumeroSerie = s.Numero,
-                            TipoSerie = tipo,
-                            IntensidadeTipo = carga is null ? TiposIntensidade.Livre : TiposIntensidade.Carga,
-                            CargaKg = carga,
-                        });
-                    }
-                }
-                sessao.Exercicios.Add(prescrito);
-            }
-            m.Sessoes.Add(sessao);
-        }
-
-        ValidarSupersets(m);
+        var montador = await MontadorAsync(clienteId, sessoes, n.SemanasTotal, ct);
+        m.Semanas.AddRange(montador.MontarSemanas(m.Id, n.Semanas));
+        m.Sessoes.AddRange(montador.MontarSessoes(m.Id, sessoes));
 
         repo.Adicionar(m);
         await repo.SalvarAsync(ct);
-        return new MesocicloCriadoDto(Resumo(m), avisos);
+        return new MesocicloCriadoDto(Resumo(m), montador.Avisos);
     }
+
+    /// <summary>T08 / RN-028: edita a prescrição; semanas já iniciadas do mesociclo ativo ficam intactas.</summary>
+    public async Task<MesocicloCriadoDto?> EditarAsync(Guid clienteId, Guid id, EdicaoMesocicloDto e, CancellationToken ct)
+    {
+        var m = await repo.ObterAsync(clienteId, id, ct);
+        if (m is null) return null;
+        MontadorPrescricao.ValidarCabecalho(e.Fase, e.SemanasTotal, out var fase);
+
+        // Ids de sessões/exercícios que não são deste mesociclo viram novos (nunca "sequestram" outro registro).
+        var sessoesIds = m.Sessoes.Select(s => s.Id).ToHashSet();
+        var exerciciosIds = m.Sessoes.SelectMany(s => s.Exercicios).Select(x => x.Id).ToHashSet();
+        var sessoes = (e.Sessoes ?? []).Select(s => s with
+        {
+            Id = s.Id is { } sid && sessoesIds.Contains(sid) ? sid : null,
+            Exercicios = (s.Exercicios ?? []).Select(x => x with { Id = x.Id is { } xid && exerciciosIds.Contains(xid) ? xid : null }).ToList(),
+        }).ToList();
+
+        var montador = await MontadorAsync(clienteId, sessoes, e.SemanasTotal, ct);
+        var edicao = new EdicaoMesociclo(fase, e.SemanasTotal, e.DataInicio, e.Briefing?.Trim(), MetasJson(e.Metas),
+            montador.MontarSemanas(m.Id, e.Semanas), montador.MontarSessoes(m.Id, sessoes));
+
+        m.Editar(edicao, Hoje());
+        await repo.SalvarAsync(ct);
+        return new MesocicloCriadoDto(Resumo(m), montador.Avisos);
+    }
+
+    private async Task<MontadorPrescricao> MontadorAsync(Guid clienteId, IReadOnlyList<NovaSessao> sessoes, int semanasTotal, CancellationToken ct)
+    {
+        var exercicios = await catalogo.ObterAsync(MontadorPrescricao.IdsReferenciados(sessoes), ct);
+        var evitados = await academia.ExerciciosEvitadosAsync(clienteId, ct);
+        var degraus = await academia.DegrausAsync(clienteId, ct);
+        return new MontadorPrescricao(exercicios, evitados, degraus, semanasTotal);
+    }
+
+    private static string? MetasJson(JsonElement? metas) =>
+        metas is { ValueKind: JsonValueKind.Object } m ? m.GetRawText() : null;
+
+    private DateOnly Hoje() => DateOnly.FromDateTime(relogio.GetLocalNow().DateTime);
 
     /// <summary>RN-021: só um mesociclo ativo por usuário; ativar encerra o anterior.</summary>
     public async Task<MesocicloResumoDto?> AtivarAsync(Guid clienteId, Guid id, CancellationToken ct)
@@ -179,55 +126,6 @@ public class ServicoMesociclos(
 
     // ---------------------------------------------------------------------------------
 
-    private static void ValidarFaixa(ExercicioDto ex, NovoExercicioPrescrito ne)
-    {
-        if (ex.TipoMedida == "tempo")
-        {
-            // RN-013: exercício de tempo progride por tempo
-            if (ne.TempoMinSeg is not > 0 || (ne.TempoMaxSeg is { } tmax && tmax < ne.TempoMinSeg))
-                throw new ErroValidacao($"\"{ex.Nome}\" é por tempo: informe a faixa em segundos.");
-        }
-        else if (ne.RepsMin is not > 0 || (ne.RepsMax is { } rmax && rmax < ne.RepsMin))
-        {
-            throw new ErroValidacao($"\"{ex.Nome}\": faixa de repetições inválida.");
-        }
-    }
-
-    /// <summary>RN-011 / RN-013: carga só em exercícios com carga, sempre num degrau válido do equipamento.</summary>
-    private static decimal? AjustarCarga(ExercicioDto ex, decimal? carga, IReadOnlyDictionary<string, Degraus> degraus,
-        int semana, int serie, List<string> avisos)
-    {
-        if (carga is null) return null;
-        if (ex.TipoMedida != "carga_reps" || TiposEquipamento.SemCarga(ex.TipoEquipamento))
-        {
-            avisos.Add($"{ex.Nome}: exercício sem carga, valor {carga} kg ignorado (semana {semana}, série {serie}).");
-            return null;
-        }
-        if (carga < 0) throw new ErroValidacao($"\"{ex.Nome}\": carga negativa.");
-        if (!degraus.TryGetValue(ex.TipoEquipamento, out var d)) return carga;
-
-        var valida = d.Arredondar(carga.Value);
-        if (valida != carga)
-            avisos.Add($"{ex.Nome}: {carga} kg não existe no equipamento, ajustado para {valida} kg (semana {semana}, série {serie}).");
-        return valida;
-    }
-
-    /// <summary>RN-025: superset precisa de pelo menos dois exercícios seguidos na mesma sessão.</summary>
-    private static void ValidarSupersets(Mesociclo m)
-    {
-        foreach (var s in m.Sessoes)
-        {
-            foreach (var grupo in s.Exercicios.Where(e => e.GrupoSuperset != null).GroupBy(e => e.GrupoSuperset))
-            {
-                var ordens = grupo.Select(e => e.Ordem).Order().ToList();
-                if (ordens.Count < 2)
-                    throw new ErroValidacao($"Sessão {s.Nome}: o superset {grupo.Key} precisa de pelo menos dois exercícios.");
-                if (ordens[^1] - ordens[0] != ordens.Count - 1)
-                    throw new ErroValidacao($"Sessão {s.Nome}: os exercícios do superset {grupo.Key} devem ficar em sequência.");
-            }
-        }
-    }
-
     private async Task<MesocicloDto> DetalharAsync(Mesociclo m, CancellationToken ct)
     {
         var ids = m.Sessoes.SelectMany(s => s.Exercicios).Select(e => e.ExercicioId);
@@ -240,8 +138,7 @@ public class ServicoMesociclos(
             .Select(r => r.Orientacao is { Length: > 0 } o ? $"{r.Descricao} — {o}" : r.Descricao)
             .ToList();
 
-        var hoje = DateOnly.FromDateTime(relogio.GetLocalNow().DateTime);
-        return new MesocicloDto(m.Id, m.Numero, m.Fase, m.SemanasTotal, m.DataInicio, m.SemanaEm(hoje), m.Briefing,
+        return new MesocicloDto(m.Id, m.Numero, m.Fase, m.SemanasTotal, m.DataInicio, m.SemanaEm(Hoje()), m.UltimaSemanaTravada(Hoje()), m.Briefing,
             m.Metas is null ? null : JsonDocument.Parse(m.Metas).RootElement.Clone(),
             m.EscalaEsforco, m.Status, m.Versao,
             m.Semanas.OrderBy(s => s.Numero).Select(s => new SemanaDto(s.Numero, s.Tipo, s.Observacao)).ToList(),
