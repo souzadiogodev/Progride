@@ -50,6 +50,9 @@ export type Mesociclo = {
   semanasTotal: number;
   dataInicio: string;
   semanaAtual: number | null;
+  /** RN-028A: semanas 1..N travadas para edição (0 = nenhuma). */
+  ultimaSemanaTravada: number;
+  metas: unknown;
   briefing: string | null;
   escalaEsforco: string;
   status: string;
@@ -107,3 +110,62 @@ export type ResultadoLote = {
 };
 
 export type SessaoComSeries = { sessao: SessaoExecutada; series: SerieExecutada[] };
+
+// ---- Mesociclo: listagem, catálogo e edição (T07/T08) ----
+
+export type MesocicloResumo = {
+  id: string;
+  numero: number;
+  fase: string;
+  semanasTotal: number;
+  dataInicio: string;
+  status: 'rascunho' | 'publicado' | 'ativo' | 'encerrado';
+  versao: number;
+};
+
+export type ExercicioCatalogo = {
+  id: string;
+  nome: string;
+  tipoEquipamento: string;
+  tipoMedida: string;
+  multiarticular: boolean;
+};
+
+export type NovaSerie = { semana: number; numero: number; tipo: SeriePrescrita['tipo'] | null; cargaKg: number | null };
+
+export type NovoExercicioPrescrito = {
+  id?: string | null;
+  exercicioId: string;
+  grupoSuperset: string | null;
+  repsMin: number | null;
+  repsMax: number | null;
+  tempoMinSeg: number | null;
+  tempoMaxSeg: number | null;
+  descansoSeg: number | null;
+  limiteEsforco: LimiteEsforco;
+  observacao: string | null;
+  substitutoId: string | null;
+  series: NovaSerie[];
+};
+
+export type NovaSessao = {
+  id?: string | null;
+  nome: string;
+  diaSemanaSugerido: number | null;
+  observacao: string | null;
+  exercicios: NovoExercicioPrescrito[];
+};
+
+export type EdicaoMesociclo = {
+  fase: string;
+  semanasTotal: number;
+  dataInicio: string;
+  briefing: string | null;
+  metas: unknown;
+  semanas: Semana[];
+  sessoes: NovaSessao[];
+};
+
+export type NovoMesociclo = EdicaoMesociclo & { numero: number; origem: 'manual' };
+
+export type ResultadoMesociclo = { mesociclo: MesocicloResumo; avisos: string[] };

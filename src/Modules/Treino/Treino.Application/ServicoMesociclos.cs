@@ -66,10 +66,16 @@ public class ServicoMesociclos(
         // Ids de sessões/exercícios que não são deste mesociclo viram novos (nunca "sequestram" outro registro).
         var sessoesIds = m.Sessoes.Select(s => s.Id).ToHashSet();
         var exerciciosIds = m.Sessoes.SelectMany(s => s.Exercicios).Select(x => x.Id).ToHashSet();
+        // RN-028A: séries de semanas travadas são ignoradas já aqui (nem geram avisos de arredondamento).
+        var travada = m.UltimaSemanaTravada(Hoje());
         var sessoes = (e.Sessoes ?? []).Select(s => s with
         {
             Id = s.Id is { } sid && sessoesIds.Contains(sid) ? sid : null,
-            Exercicios = (s.Exercicios ?? []).Select(x => x with { Id = x.Id is { } xid && exerciciosIds.Contains(xid) ? xid : null }).ToList(),
+            Exercicios = (s.Exercicios ?? []).Select(x => x with
+            {
+                Id = x.Id is { } xid && exerciciosIds.Contains(xid) ? xid : null,
+                Series = (x.Series ?? []).Where(sr => sr.Semana > travada).ToList(),
+            }).ToList(),
         }).ToList();
 
         var montador = await MontadorAsync(clienteId, sessoes, e.SemanasTotal, ct);

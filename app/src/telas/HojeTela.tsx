@@ -55,9 +55,14 @@ export function HojeTela({ navigation }: Props) {
     >
       <View style={e.topo}>
         <Text style={estilos.titulo}>Olá, {usuario?.nome.split(' ')[0]}!</Text>
-        <Pressable accessibilityRole="button" onPress={sair} hitSlop={8}>
-          <Text style={estilos.link}>Sair</Text>
-        </Pressable>
+        <View style={e.links}>
+          <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Mesociclo')} hitSlop={8}>
+            <Text style={estilos.link}>Mesociclo</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={sair} hitSlop={8}>
+            <Text style={estilos.link}>Sair</Text>
+          </Pressable>
+        </View>
       </View>
       <IndicadorSync />
 
@@ -74,7 +79,12 @@ export function HojeTela({ navigation }: Props) {
         </View>
       )}
 
-      {dados && !mesociclo && <Text style={estilos.subtitulo}>Nenhum mesociclo ativo. Importe ou crie um mesociclo para começar.</Text>}
+      {dados && !mesociclo && (
+        <View style={e.cartao}>
+          <Text style={estilos.subtitulo}>Nenhum mesociclo ativo.</Text>
+          <Botao titulo="Montar meu treino" onPress={() => navigation.navigate('Mesociclo')} />
+        </View>
+      )}
       {mesociclo && semana == null && (
         <Text style={estilos.subtitulo}>O mesociclo {mesociclo.numero} não está em andamento hoje.</Text>
       )}
@@ -120,6 +130,7 @@ export function HojeTela({ navigation }: Props) {
 const e = StyleSheet.create({
   conteudo: { padding: 20, gap: 12 },
   topo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  links: { flexDirection: 'row', gap: 4 },
   cartao: { backgroundColor: cores.superficie, borderRadius: 16, padding: 16, gap: 6 },
   rotulo: { color: cores.textoSuave, fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 },
   titulo: { color: cores.texto, fontSize: 20, fontWeight: '700' },
