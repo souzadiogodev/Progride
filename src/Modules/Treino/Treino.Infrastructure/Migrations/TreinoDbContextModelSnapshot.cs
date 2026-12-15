@@ -207,6 +207,61 @@ namespace Treino.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Treino.Domain.OcorrenciaDor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("atualizado_em");
+
+                    b.Property<Guid>("ClienteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cliente_id");
+
+                    b.Property<DateTimeOffset>("CriadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("criado_em");
+
+                    b.Property<string>("Descricao")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("descricao");
+
+                    b.Property<Guid>("ExercicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exercicio_id");
+
+                    b.Property<DateTimeOffset?>("NotificadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("notificado_em");
+
+                    b.Property<DateTimeOffset>("RegistradaEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("registrada_em");
+
+                    b.Property<Guid?>("SerieExecutadaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("serie_executada_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ocorrencia_dor");
+
+                    b.HasIndex("SerieExecutadaId")
+                        .HasDatabaseName("ix_ocorrencia_dor_serie_executada_id");
+
+                    b.HasIndex("ClienteId", "RegistradaEm")
+                        .HasDatabaseName("ix_ocorrencia_dor_cliente_id_registrada_em");
+
+                    b.ToTable("ocorrencia_dor", "treino", t =>
+                        {
+                            t.HasCheckConstraint("ck_ocorrencia_dor_descricao", "char_length(descricao) BETWEEN 1 AND 500");
+                        });
+                });
+
             modelBuilder.Entity("Treino.Domain.Semana", b =>
                 {
                     b.Property<Guid>("Id")
@@ -522,6 +577,15 @@ namespace Treino.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_exercicio_prescrito_sessao_sessao_id");
+                });
+
+            modelBuilder.Entity("Treino.Domain.OcorrenciaDor", b =>
+                {
+                    b.HasOne("Treino.Domain.SerieExecutada", null)
+                        .WithMany()
+                        .HasForeignKey("SerieExecutadaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_ocorrencia_dor_serie_executada_serie_executada_id");
                 });
 
             modelBuilder.Entity("Treino.Domain.Semana", b =>

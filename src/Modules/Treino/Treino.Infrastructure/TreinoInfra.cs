@@ -13,6 +13,7 @@ public class TreinoDbContext(DbContextOptions<TreinoDbContext> options) : DbCont
     public DbSet<Mesociclo> Mesociclos => Set<Mesociclo>();
     public DbSet<SessaoExecutada> SessoesExecutadas => Set<SessaoExecutada>();
     public DbSet<SerieExecutada> SeriesExecutadas => Set<SerieExecutada>();
+    public DbSet<OcorrenciaDor> OcorrenciasDor => Set<OcorrenciaDor>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -105,6 +106,16 @@ public class TreinoDbContext(DbContextOptions<TreinoDbContext> options) : DbCont
             e.HasIndex(x => new { x.ExercicioId, x.RegistradaEm });
             e.HasIndex(x => x.SessaoExecutadaId);
         });
+
+        // RN-041
+        b.Entity<OcorrenciaDor>(e =>
+        {
+            e.ToTable("ocorrencia_dor", t => t.HasCheckConstraint("ck_ocorrencia_dor_descricao", "char_length(descricao) BETWEEN 1 AND 500"));
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Descricao).HasMaxLength(OcorrenciaDor.DescricaoMax);
+            e.HasOne<SerieExecutada>().WithMany().HasForeignKey(x => x.SerieExecutadaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.ClienteId, x.RegistradaEm });
+        });
     }
 }
 
@@ -178,6 +189,18 @@ internal class RepositorioExecucao(TreinoDbContext db) : IRepositorioExecucao
             VALUES ({s.Id}, {s.SessaoExecutadaId}, {s.SeriePrescritaId}, {s.ExercicioId}, {s.NumeroSerie}, {s.CargaKg}, {s.Reps},
                     {s.TempoSeg}, {s.EsforcoValor}, {s.RirNormalizado}, {s.Status}, {s.MotivoNaoRealizada}, {s.CorrigeSerieId},
                     {s.RegistradaEm}, {s.RecebidaEm})
+            ON CONFLICT (id) DO NOTHING
+            """, ct) == 1;
+
+    public Task<OcorrenciaDor?> ObterDorAsync(Guid id, CancellationToken ct) =>
+        db.OcorrenciasDor.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
+
+    public async Task<bool> InserirDorSeNovaAsync(OcorrenciaDor d, CancellationToken ct) =>
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO treino.ocorrencia_dor
+              (id, cliente_id, exercicio_id, serie_executada_id, descricao, registrada_em, notificado_em, criado_em, atualizado_em)
+            VALUES ({d.Id}, {d.ClienteId}, {d.ExercicioId}, {d.SerieExecutadaId}, {d.Descricao}, {d.RegistradaEm}, {d.NotificadoEm},
+                    {d.CriadoEm}, {d.AtualizadoEm})
             ON CONFLICT (id) DO NOTHING
             """, ct) == 1;
 

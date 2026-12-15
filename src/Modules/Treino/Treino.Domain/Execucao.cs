@@ -102,3 +102,28 @@ public class SerieExecutada
         && CorrigeSerieId == o.CorrigeSerieId
         && Math.Abs((RegistradaEm - o.RegistradaEm).TotalMilliseconds) < 1; // timestamptz guarda microssegundos
 }
+
+/// <summary>
+/// RN-041: "Senti dor" durante o treino. Id gerado no app e enviado na mesma fila das séries
+/// (funciona offline). A notificação ao personal fica para a F2 (NotificadoEm).
+/// </summary>
+public class OcorrenciaDor
+{
+    public const int DescricaoMax = 500;
+
+    public Guid Id { get; set; }
+    public Guid ClienteId { get; set; }
+    public Guid ExercicioId { get; set; }
+    public Guid? SerieExecutadaId { get; set; }
+    public string Descricao { get; set; } = "";
+    public DateTimeOffset RegistradaEm { get; set; }
+    public DateTimeOffset? NotificadoEm { get; set; }
+    public DateTimeOffset CriadoEm { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset AtualizadoEm { get; set; } = DateTimeOffset.UtcNow;
+
+    public bool MesmoConteudo(OcorrenciaDor o) =>
+        ExercicioId == o.ExercicioId
+        && SerieExecutadaId == o.SerieExecutadaId
+        && Descricao == o.Descricao
+        && Math.Abs((RegistradaEm - o.RegistradaEm).TotalMilliseconds) < 1;
+}

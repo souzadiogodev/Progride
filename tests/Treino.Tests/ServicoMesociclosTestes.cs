@@ -148,4 +148,20 @@ public class ServicoMesociclosTestes
         var m = new Mesociclo { DataInicio = new DateOnly(2026, 11, 16), SemanasTotal = 4 };
         Assert.Equal(esperado, m.SemanaEm(DateOnly.Parse(hoje)));
     }
+
+    [Fact] // T04 / RN-014: substitutos do catálogo e o prescrito, sem os evitados
+    public async Task Substitutos_incluem_prescrito_e_catalogo_sem_evitados()
+    {
+        var halter = Ex("Supino reto com halteres", "halter");
+        var maquina = Ex("Supino na máquina", "maquina");
+        var evitado = Ex("Supino com corrente", "barra");
+        var supino = Supino with { Substitutos = [halter.Id, evitado.Id] };
+        _academia.Evitados.Add(evitado.Id);
+        var servico = new ServicoMesociclos(_repo, new CatalogoFalso(supino, halter, maquina, evitado), _academia, _restricoes, TimeProvider.System);
+
+        await servico.CriarAsync(Cliente, Meso(exercicios: Prescrever(supino, 20m) with { SubstitutoId = maquina.Id }), default);
+        var m = await servico.ObterAsync(Cliente, _repo.Itens[0].Id, default);
+
+        Assert.Equal(["Supino na máquina", "Supino reto com halteres"], m!.Sessoes[0].Exercicios[0].Substitutos.Select(x => x.Nome));
+    }
 }

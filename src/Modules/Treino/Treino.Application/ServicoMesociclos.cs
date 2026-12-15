@@ -134,8 +134,13 @@ public class ServicoMesociclos(
 
     private async Task<MesocicloDto> DetalharAsync(Mesociclo m, CancellationToken ct)
     {
-        var ids = m.Sessoes.SelectMany(s => s.Exercicios).Select(e => e.ExercicioId);
-        var exercicios = await catalogo.ObterAsync(ids, ct);
+        var prescritos = m.Sessoes.SelectMany(s => s.Exercicios).ToList();
+        var exercicios = await catalogo.ObterAsync(prescritos.Select(e => e.ExercicioId), ct);
+        // T04 "Trocar exercício": substituto prescrito + substitutos do catálogo, sem os evitados (RN-014).
+        var evitados = await academia.ExerciciosEvitadosAsync(m.ClienteId, ct);
+        var idsSubstitutos = prescritos.Select(e => e.SubstitutoId).OfType<Guid>()
+            .Concat(exercicios.Values.SelectMany(x => x.Substitutos));
+        var substitutos = await catalogo.ObterAsync(idsSubstitutos, ct);
         var ativas = await restricoes.AtivasAsync(m.ClienteId, ct);
 
         // RN-030: restrição ativa aparece como alerta nos exercícios do grupo afetado
@@ -143,6 +148,15 @@ public class ServicoMesociclos(
             .Where(r => r.GrupoMuscularId is { } g && ex.Principais.Concat(ex.Secundarios).Any(x => x.Id == g))
             .Select(r => r.Orientacao is { Length: > 0 } o ? $"{r.Descricao} — {o}" : r.Descricao)
             .ToList();
+
+        IReadOnlyList<SubstitutoDto> Substitutos(ExercicioPrescrito e, ExercicioDto? ex) =>
+            new[] { e.SubstitutoId }.OfType<Guid>().Concat(ex?.Substitutos ?? [])
+                .Distinct()
+                .Where(id => id != e.ExercicioId && !evitados.Contains(id))
+                .Select(id => substitutos.GetValueOrDefault(id))
+                .OfType<ExercicioDto>()
+                .Select(x => new SubstitutoDto(x.Id, x.Nome, x.TipoEquipamento, x.TipoMedida))
+                .ToList();
 
         return new MesocicloDto(m.Id, m.Numero, m.Fase, m.SemanasTotal, m.DataInicio, m.SemanaEm(Hoje()), m.UltimaSemanaTravada(Hoje()), m.Briefing,
             m.Metas is null ? null : JsonDocument.Parse(m.Metas).RootElement.Clone(),
@@ -154,7 +168,7 @@ public class ServicoMesociclos(
                     exercicios.TryGetValue(e.ExercicioId, out var ex);
                     return new ExercicioPrescritoDto(e.Id, e.ExercicioId, ex?.Nome ?? "(exercício removido)", ex?.TipoEquipamento ?? "outro",
                         ex?.TipoMedida ?? "carga_reps", e.Ordem, e.GrupoSuperset, e.RepsMin, e.RepsMax, e.TempoMinSeg, e.TempoMaxSeg,
-                        e.DescansoSeg, e.LimiteEsforco, e.Observacao, ex?.DicasTecnicas, e.SubstitutoId, Alertas(ex),
+                        e.DescansoSeg, e.LimiteEsforco, e.Observacao, ex?.DicasTecnicas, e.SubstitutoId, Substitutos(e, ex), Alertas(ex),
                         e.Series.OrderBy(x => x.SemanaNumero).ThenBy(x => x.NumeroSerie)
                             .Select(x => new SeriePrescritaDto(x.Id, x.SemanaNumero, x.NumeroSerie, x.TipoSerie, x.IntensidadeTipo, x.CargaKg)).ToList());
                 }).ToList())).ToList());

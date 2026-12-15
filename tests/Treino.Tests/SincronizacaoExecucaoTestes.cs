@@ -266,4 +266,71 @@ public class SincronizacaoExecucaoTestes(PostgresFixture pg) : IClassFixture<Pos
 
         Assert.Equal(0m, Assert.Single(await SeriesNoBancoAsync(serie.Id)).RirNormalizado);
     }
+
+    private static OcorrenciaDorDto NovaDor(Cenario c, Guid? serie = null, string descricao = "Pontada no ombro") =>
+        new(Guid.NewGuid(), c.ExercicioId, serie, descricao, Inicio.AddMinutes(6));
+
+    private async Task<int> DoresNoBancoAsync(Guid id)
+    {
+        await using var db = pg.NovoContexto();
+        return await db.OcorrenciasDor.CountAsync(d => d.Id == id);
+    }
+
+    [Fact] // RN-041 + RN-039C: a dor vai na mesma fila e também é idempotente
+    public async Task Dor_reenviada_nao_duplica_e_dados_diferentes_dao_conflito()
+    {
+        var c = await NovoClienteComMesocicloAsync();
+        var sessao = NovaSessao(c);
+        var serie = NovaSerie(c, sessao);
+        var dor = NovaDor(c, serie.Id);
+
+        var r1 = await EnviarAsync(c.ClienteId, new LoteExecucao([sessao], [serie], [dor]));
+        var r2 = await EnviarAsync(c.ClienteId, new LoteExecucao(null, null, [dor]));
+        var r3 = await EnviarAsync(c.ClienteId, new LoteExecucao(null, null, [dor with { Descricao = "Outra coisa" }]));
+
+        Assert.Empty(r1.Rejeitadas);
+        Assert.Contains(dor.Id, r2.Confirmadas);
+        Assert.Equal(CodigosRejeicao.Conflito, Assert.Single(r3.Rejeitadas).Codigo);
+        Assert.Equal(1, await DoresNoBancoAsync(dor.Id));
+    }
+
+    [Fact] // RN-041: concorrência
+    public async Task Dor_enviada_em_paralelo_grava_uma_vez()
+    {
+        var c = await NovoClienteComMesocicloAsync();
+        var dor = NovaDor(c);
+        var lote = new LoteExecucao(null, null, [dor]);
+
+        var resultados = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => EnviarAsync(c.ClienteId, lote))));
+
+        Assert.All(resultados, r => Assert.Empty(r.Rejeitadas));
+        Assert.Equal(1, await DoresNoBancoAsync(dor.Id));
+    }
+
+    [Fact] // Segurança: dor ligada a série de outro usuário, ou reuso do id da dor dele
+    public async Task Dor_com_ids_de_outro_usuario_e_rejeitada()
+    {
+        var dono = await NovoClienteComMesocicloAsync();
+        var intruso = await NovoClienteComMesocicloAsync();
+        var sessao = NovaSessao(dono);
+        var serie = NovaSerie(dono, sessao);
+        var dorDono = NovaDor(dono, serie.Id);
+        await EnviarAsync(dono.ClienteId, new LoteExecucao([sessao], [serie], [dorDono]));
+
+        var r1 = await EnviarAsync(intruso.ClienteId, new LoteExecucao(null, null, [NovaDor(intruso, serie.Id)]));
+        var r2 = await EnviarAsync(intruso.ClienteId, new LoteExecucao(null, null, [dorDono]));
+
+        Assert.Equal(CodigosRejeicao.NaoEncontrada, Assert.Single(r1.Rejeitadas).Codigo);
+        Assert.Equal(CodigosRejeicao.NaoEncontrada, Assert.Single(r2.Rejeitadas).Codigo);
+    }
+
+    [Theory] // RN-041: descrição obrigatória e limitada
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Dor_sem_descricao_e_rejeitada(string descricao)
+    {
+        var c = await NovoClienteComMesocicloAsync();
+        var r = await EnviarAsync(c.ClienteId, new LoteExecucao(null, null, [NovaDor(c, descricao: descricao)]));
+        Assert.Equal(CodigosRejeicao.Invalida, Assert.Single(r.Rejeitadas).Codigo);
+    }
 }

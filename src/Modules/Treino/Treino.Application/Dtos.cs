@@ -90,8 +90,12 @@ public record ExercicioPrescritoDto(
     string? Observacao,
     string? DicasTecnicas,
     Guid? SubstitutoId,
+    IReadOnlyList<SubstitutoDto> Substitutos,
     IReadOnlyList<string> Alertas,
     IReadOnlyList<SeriePrescritaDto> Series);
+
+/// <summary>Opção de troca na execução (T04, RN-041). Vai no cache do mesociclo para funcionar offline.</summary>
+public record SubstitutoDto(Guid Id, string Nome, string TipoEquipamento, string TipoMedida);
 
 public record SeriePrescritaDto(Guid Id, int Semana, int Numero, string Tipo, string IntensidadeTipo, decimal? CargaKg);
 

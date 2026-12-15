@@ -11,7 +11,10 @@ public record SerieExecutadaDto(
     decimal? CargaKg, int? Reps, int? TempoSeg, string? EsforcoValor, string Status,
     string? MotivoNaoRealizada, Guid? CorrigeSerieId, DateTimeOffset RegistradaEm);
 
-public record LoteExecucao(List<SessaoExecutadaDto>? Sessoes, List<SerieExecutadaDto>? Series);
+/// <summary>RN-041: ocorrência de dor registrada no treino.</summary>
+public record OcorrenciaDorDto(Guid Id, Guid ExercicioId, Guid? SerieExecutadaId, string Descricao, DateTimeOffset RegistradaEm);
+
+public record LoteExecucao(List<SessaoExecutadaDto>? Sessoes, List<SerieExecutadaDto>? Series, List<OcorrenciaDorDto>? Dores = null);
 
 public static class CodigosRejeicao
 {
@@ -48,6 +51,9 @@ public interface IRepositorioExecucao
     Task<SerieExecutada?> ObterSerieAsync(Guid id, CancellationToken ct);
     /// <summary>INSERT ... ON CONFLICT (id) DO NOTHING. True se inseriu; false se o id já existia.</summary>
     Task<bool> InserirSerieSeNovaAsync(SerieExecutada s, CancellationToken ct);
+    Task<OcorrenciaDor?> ObterDorAsync(Guid id, CancellationToken ct);
+    /// <summary>INSERT ... ON CONFLICT (id) DO NOTHING. True se inseriu.</summary>
+    Task<bool> InserirDorSeNovaAsync(OcorrenciaDor d, CancellationToken ct);
     Task<List<SessaoExecutada>> SessoesDesdeAsync(Guid clienteId, DateTimeOffset desde, CancellationToken ct);
     Task<List<SerieExecutada>> SeriesDasSessoesAsync(IReadOnlyCollection<Guid> sessaoIds, CancellationToken ct);
     Task SalvarAsync(CancellationToken ct);
@@ -66,7 +72,8 @@ public class ServicoExecucao(IRepositorioExecucao repo, TimeProvider relogio)
     {
         var sessoes = lote.Sessoes ?? [];
         var series = lote.Series ?? [];
-        if (sessoes.Count + series.Count > MaxItensLote)
+        var dores = lote.Dores ?? [];
+        if (sessoes.Count + series.Count + dores.Count > MaxItensLote)
             throw new ErroValidacao($"Lote muito grande: envie no máximo {MaxItensLote} itens por vez.");
 
         var r = new ResultadoLote([], []);
@@ -83,6 +90,13 @@ public class ServicoExecucao(IRepositorioExecucao repo, TimeProvider relogio)
         {
             var rejeicao = await ReceberSerieAsync(clienteId, s, agora, ct);
             if (rejeicao is null) r.Confirmadas.Add(s.Id); else r.Rejeitadas.Add(rejeicao);
+        }
+
+        // Depois das séries: a dor pode apontar para uma série do mesmo lote.
+        foreach (var d in dores)
+        {
+            var rejeicao = await ReceberDorAsync(clienteId, d, agora, ct);
+            if (rejeicao is null) r.Confirmadas.Add(d.Id); else r.Rejeitadas.Add(rejeicao);
         }
 
         return r;
@@ -193,6 +207,47 @@ public class ServicoExecucao(IRepositorioExecucao repo, TimeProvider relogio)
         return existente.MesmoConteudo(nova)
             ? null
             : Rejeitar(CodigosRejeicao.Conflito, "Esta série já foi registrada com outros valores. Para alterar, envie uma correção.");
+    }
+
+    /// <summary>RN-041 com as mesmas garantias das séries: idempotente, sem sobrescrever, só do próprio usuário.</summary>
+    private async Task<Rejeicao?> ReceberDorAsync(Guid clienteId, OcorrenciaDorDto d, DateTimeOffset agora, CancellationToken ct)
+    {
+        Rejeicao Rejeitar(string codigo, string msg) => new(d.Id, codigo, msg);
+
+        var descricao = d.Descricao?.Trim() ?? "";
+        if (d.Id == Guid.Empty || d.ExercicioId == Guid.Empty) return Rejeitar(CodigosRejeicao.Invalida, "Ocorrência sem id ou exercício.");
+        if (descricao.Length is 0 or > OcorrenciaDor.DescricaoMax)
+            return Rejeitar(CodigosRejeicao.Invalida, $"Descreva a dor (até {OcorrenciaDor.DescricaoMax} caracteres).");
+        if (d.RegistradaEm > agora + ToleranciaRelogio) return Rejeitar(CodigosRejeicao.Invalida, "Data de registro no futuro.");
+
+        var nova = new OcorrenciaDor
+        {
+            Id = d.Id, ClienteId = clienteId, ExercicioId = d.ExercicioId, SerieExecutadaId = d.SerieExecutadaId,
+            Descricao = descricao, RegistradaEm = d.RegistradaEm,
+        };
+
+        var existente = await repo.ObterDorAsync(d.Id, ct);
+        if (existente is null)
+        {
+            if (d.SerieExecutadaId is { } serieId && !await SerieDoClienteAsync(clienteId, serieId, ct))
+                return Rejeitar(CodigosRejeicao.NaoEncontrada, "Série não encontrada.");
+            if (await repo.InserirDorSeNovaAsync(nova, ct)) return null;
+            existente = await repo.ObterDorAsync(d.Id, ct); // envio concorrente ganhou a corrida
+            if (existente is null) return Rejeitar(CodigosRejeicao.Invalida, "Falha ao gravar a ocorrência.");
+        }
+
+        if (existente.ClienteId != clienteId) return Rejeitar(CodigosRejeicao.NaoEncontrada, "Ocorrência não encontrada.");
+        return existente.MesmoConteudo(nova)
+            ? null
+            : Rejeitar(CodigosRejeicao.Conflito, "Esta ocorrência já foi registrada com outros dados.");
+    }
+
+    private async Task<bool> SerieDoClienteAsync(Guid clienteId, Guid serieId, CancellationToken ct)
+    {
+        var serie = await repo.ObterSerieAsync(serieId, ct);
+        if (serie is null) return false;
+        var sessao = await repo.ObterSessaoAsync(serie.SessaoExecutadaId, ct);
+        return sessao?.ClienteId == clienteId;
     }
 
     private static string? Validar(SerieExecutadaDto d, DateTimeOffset agora)
