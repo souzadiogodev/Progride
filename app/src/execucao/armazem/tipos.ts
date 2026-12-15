@@ -1,4 +1,4 @@
-import type { SerieExecutada, SessaoExecutada } from '../../api/tipos';
+import type { OcorrenciaDor, SerieExecutada, SessaoExecutada } from '../../api/tipos';
 
 // RN-039B: fila de envio de cada registro.
 export type StatusSync = 'pendente' | 'enviando' | 'sincronizada' | 'erro';
@@ -6,7 +6,9 @@ export type StatusSync = 'pendente' | 'enviando' | 'sincronizada' | 'erro';
 export type SessaoLocal = SessaoExecutada & { syncStatus: StatusSync; tentativas: number };
 export type SerieLocal = SerieExecutada & { syncStatus: StatusSync; tentativas: number; erroMensagem: string | null };
 
-export type Pendentes = { sessoes: SessaoLocal[]; series: SerieLocal[] };
+export type DorLocal = OcorrenciaDor & { syncStatus: StatusSync; tentativas: number };
+
+export type Pendentes = { sessoes: SessaoLocal[]; series: SerieLocal[]; dores: DorLocal[] };
 export type ContagemFila = { aguardando: number; erro: number };
 
 /**
@@ -16,6 +18,8 @@ export type ContagemFila = { aguardando: number; erro: number };
 export interface ArmazemExecucao {
   salvarSessao(s: SessaoExecutada): Promise<void>;
   salvarSerie(s: SerieExecutada): Promise<void>;
+  /** RN-041: append-only, como as séries. */
+  salvarDor(d: OcorrenciaDor): Promise<void>;
   sessao(id: string): Promise<SessaoLocal | null>;
   sessaoEmAndamento(): Promise<SessaoLocal | null>;
   seriesDaSessao(sessaoExecutadaId: string): Promise<SerieLocal[]>;

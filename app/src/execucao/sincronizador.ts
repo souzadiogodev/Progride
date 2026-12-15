@@ -1,8 +1,8 @@
 import { AppState, Platform } from 'react-native';
 import { ErroApi } from '../api/cliente';
 import { enviarLoteExecucao } from '../api/treino';
-import type { SerieExecutada, SessaoExecutada } from '../api/tipos';
-import { armazem, type ContagemFila, type SerieLocal, type SessaoLocal } from './armazem';
+import type { OcorrenciaDor, SerieExecutada, SessaoExecutada } from '../api/tipos';
+import { armazem, type ContagemFila, type DorLocal, type SerieLocal, type SessaoLocal } from './armazem';
 
 // Outbox do treino em execução (ADR-004, RN-039B/C/D).
 // pendente → enviando → sincronizada | erro; falha de rede = volta a pendente com espera crescente.
@@ -18,6 +18,7 @@ type Ouvinte = (e: EstadoSync) => void;
 // Campos de controle da fila ficam só no aparelho; o servidor recebe o contrato puro.
 const sessaoParaEnvio = ({ syncStatus: _s, tentativas: _t, ...s }: SessaoLocal): SessaoExecutada => s;
 const serieParaEnvio = ({ syncStatus: _s, tentativas: _t, erroMensagem: _e, ...s }: SerieLocal): SerieExecutada => s;
+const dorParaEnvio = ({ syncStatus: _s, tentativas: _t, ...d }: DorLocal): OcorrenciaDor => d;
 
 /** Erro que vale tentar de novo: sem rede, servidor fora (5xx), limite de requisições ou sessão expirada. */
 const ehTransitorio = (e: unknown) =>
@@ -75,13 +76,13 @@ class SincronizadorExecucao {
     this.publicar({ enviando: true });
     try {
       for (;;) {
-        const { sessoes, series } = await armazem.pendentes(TAMANHO_LOTE);
-        if (sessoes.length + series.length === 0) break;
+        const { sessoes, series, dores } = await armazem.pendentes(TAMANHO_LOTE);
+        if (sessoes.length + series.length + dores.length === 0) break;
 
-        const ids = [...sessoes.map((s) => s.id), ...series.map((s) => s.id)];
+        const ids = [...sessoes, ...series, ...dores].map((x) => x.id);
         await armazem.marcar(ids, 'enviando');
         try {
-          const r = await enviarLoteExecucao(sessoes.map(sessaoParaEnvio), series.map(serieParaEnvio));
+          const r = await enviarLoteExecucao(sessoes.map(sessaoParaEnvio), series.map(serieParaEnvio), dores.map(dorParaEnvio));
           await armazem.marcar(r.confirmadas, 'sincronizada');
           for (const rej of r.rejeitadas) await armazem.marcar([rej.id], 'erro', rej.mensagem); // definitivo: não reenvia sozinho
           this.espera = ESPERA_INICIAL_MS;

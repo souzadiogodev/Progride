@@ -13,6 +13,8 @@ type Props = {
   degraus: Degraus;
   ultima: SerieExecutada | undefined;
   registrada: SerieLocal | undefined;
+  /** Carga inicial quando o exercício feito é um substituto (a carga prescrita é de outro equipamento). */
+  cargaInicial?: number | null;
   aoRegistrar: (r: RegistroSerie) => void;
   aoPular: (p: PuloSerie) => void;
 };
@@ -39,12 +41,12 @@ function indicadorAlvo(exercicio: ExercicioPrescrito, prescrita: SeriePrescrita,
   return '';
 }
 
-export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degraus, ultima, registrada, aoRegistrar, aoPular }: Props) {
+export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degraus, ultima, registrada, cargaInicial, aoRegistrar, aoPular }: Props) {
   const porTempo = exercicio.tipoMedida === 'tempo';
   const usaCarga = !porTempo && prescrita.intensidadeTipo === 'carga';
   // RN-035: carga e reps já vêm com o alvo (ou com a última vez, se não houver alvo)
   const [carga, setCarga] = useState(() => {
-    const inicial = prescrita.cargaKg ?? ultima?.cargaKg;
+    const inicial = cargaInicial !== undefined ? cargaInicial ?? ultima?.cargaKg : prescrita.cargaKg ?? ultima?.cargaKg;
     return inicial != null ? formatarNumero(inicial) : '';
   });
   const [quantidade, setQuantidade] = useState(() => {

@@ -18,14 +18,18 @@ export type RegistroSerie = {
 
 export type PuloSerie = Pick<RegistroSerie, 'exercicioId' | 'seriePrescritaId' | 'numeroSerie'> & { motivo: string | null };
 
-/** Chave de uma série na tela: exercício prescrito + número. */
-export const chaveSerie = (exercicioId: string, numero: number) => `${exercicioId}#${numero}`;
+/**
+ * Chave de uma série na tela: a série prescrita. Não usa o exercício, porque o feito pode ser
+ * um substituto (T04 "Trocar exercício"). Série extra (sem prescrita) usa exercício + número.
+ */
+export const chaveSerie = (s: Pick<SerieExecutada, 'seriePrescritaId' | 'exercicioId' | 'numeroSerie'>) =>
+  s.seriePrescritaId ?? `${s.exercicioId}#${s.numeroSerie}`;
 
 /** Séries efetivas: a correção mais recente substitui a anterior (RN-038). */
 function efetivas(series: SerieLocal[]): Map<string, SerieLocal> {
   const corrigidas = new Set(series.map((s) => s.corrigeSerieId).filter(Boolean));
   const mapa = new Map<string, SerieLocal>();
-  for (const s of series) if (!corrigidas.has(s.id)) mapa.set(chaveSerie(s.exercicioId, s.numeroSerie), s);
+  for (const s of series) if (!corrigidas.has(s.id)) mapa.set(chaveSerie(s), s);
   return mapa;
 }
 
@@ -117,6 +121,18 @@ export function useSessaoExecucao(mesociclo: Mesociclo, sessao: Sessao, semana: 
     [gravar],
   );
 
+  // RN-041: "Senti dor" grava na mesma fila offline das séries
+  const registrarDor = useCallback(async (exercicioId: string, descricao: string, serieExecutadaId: string | null) => {
+    await armazem.salvarDor({
+      id: randomUUID(),
+      exercicioId,
+      serieExecutadaId,
+      descricao: descricao.trim(),
+      registradaEm: new Date().toISOString(),
+    });
+    void sincronizador.sincronizar();
+  }, []);
+
   const registradas = useMemo(() => efetivas(series), [series]);
 
   const totalPrescritas = useMemo(
@@ -135,5 +151,5 @@ export function useSessaoExecucao(mesociclo: Mesociclo, sessao: Sessao, semana: 
     return encerrada;
   }, [registradas.size, sessaoExecutada, totalPrescritas]);
 
-  return { sessaoExecutada, registradas, totalPrescritas, registrar, pular, encerrar };
+  return { sessaoExecutada, registradas, totalPrescritas, registrar, pular, registrarDor, encerrar };
 }

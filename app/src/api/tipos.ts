@@ -9,6 +9,8 @@ export type SeriePrescrita = {
   cargaKg: number | null;
 };
 
+export type Substituto = { id: string; nome: string; tipoEquipamento: string; tipoMedida: string };
+
 export type LimiteEsforco = 'pode_no_talo' | 'ultima_no_talo' | 'parar_no_apertado';
 
 export type ExercicioPrescrito = {
@@ -28,6 +30,8 @@ export type ExercicioPrescrito = {
   observacao: string | null;
   dicasTecnicas: string | null;
   substitutoId: string | null;
+  /** Opções de "Trocar exercício" (T04), já sem os evitados. */
+  substitutos: Substituto[];
   alertas: string[];
   series: SeriePrescrita[];
 };
@@ -100,6 +104,15 @@ export type SerieExecutada = {
   status: StatusSerieExecutada;
   motivoNaoRealizada: string | null;
   corrigeSerieId: string | null;
+  registradaEm: string;
+};
+
+/** RN-041: "Senti dor". */
+export type OcorrenciaDor = {
+  id: string;
+  exercicioId: string;
+  serieExecutadaId: string | null;
+  descricao: string;
   registradaEm: string;
 };
 

@@ -1,11 +1,11 @@
 import * as SQLite from 'expo-sqlite';
-import type { SerieExecutada, SessaoExecutada } from '../../api/tipos';
-import type { ArmazemExecucao, ContagemFila, Pendentes, SerieLocal, SessaoLocal, StatusSync } from './tipos';
+import type { OcorrenciaDor, SerieExecutada, SessaoExecutada } from '../../api/tipos';
+import type { ArmazemExecucao, ContagemFila, DorLocal, Pendentes, SerieLocal, SessaoLocal, StatusSync } from './tipos';
 
 export * from './tipos';
 
 // Celular: SQLite (docs/04-modelo-dados.md, "banco local do app").
-const VERSAO_ESQUEMA = 1;
+const VERSAO_ESQUEMA = 2;
 
 let conexao: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -25,6 +25,9 @@ function banco(): Promise<SQLite.SQLiteDatabase> {
         sync_status TEXT NOT NULL DEFAULT 'pendente', tentativas INTEGER NOT NULL DEFAULT 0, erro_mensagem TEXT);
       CREATE INDEX IF NOT EXISTS ix_serie_sessao ON serie_executada (sessao_executada_id);
       CREATE INDEX IF NOT EXISTS ix_serie_sync ON serie_executada (sync_status);
+      CREATE TABLE IF NOT EXISTS ocorrencia_dor (
+        id TEXT PRIMARY KEY NOT NULL, exercicio_id TEXT NOT NULL, serie_executada_id TEXT, descricao TEXT NOT NULL,
+        registrada_em TEXT NOT NULL, sync_status TEXT NOT NULL DEFAULT 'pendente', tentativas INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS cache (chave TEXT PRIMARY KEY NOT NULL, valor TEXT NOT NULL);
       PRAGMA user_version = ${VERSAO_ESQUEMA};
     `);
@@ -55,6 +58,17 @@ const serieDe = (l: LinhaSerie): SerieLocal => ({
   syncStatus: l.sync_status, tentativas: l.tentativas, erroMensagem: l.erro_mensagem,
 });
 
+type LinhaDor = {
+  id: string; exercicio_id: string; serie_executada_id: string | null; descricao: string; registrada_em: string;
+  sync_status: StatusSync; tentativas: number;
+};
+const dorDe = (l: LinhaDor): DorLocal => ({
+  id: l.id, exercicioId: l.exercicio_id, serieExecutadaId: l.serie_executada_id, descricao: l.descricao,
+  registradaEm: l.registrada_em, syncStatus: l.sync_status, tentativas: l.tentativas,
+});
+
+const TABELAS_FILA = ['sessao_executada', 'serie_executada', 'ocorrencia_dor'] as const;
+
 const marcadores = (n: number) => Array(n).fill('?').join(',');
 
 export const armazem: ArmazemExecucao = {
@@ -77,6 +91,13 @@ export const armazem: ArmazemExecucao = {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       s.id, s.sessaoExecutadaId, s.seriePrescritaId, s.exercicioId, s.numeroSerie, s.cargaKg, s.reps, s.tempoSeg,
       s.esforcoValor, s.status, s.motivoNaoRealizada, s.corrigeSerieId, s.registradaEm,
+    );
+  },
+
+  async salvarDor(d: OcorrenciaDor) {
+    await (await banco()).runAsync(
+      `INSERT OR IGNORE INTO ocorrencia_dor (id, exercicio_id, serie_executada_id, descricao, registrada_em) VALUES (?, ?, ?, ?, ?)`,
+      d.id, d.exercicioId, d.serieExecutadaId, d.descricao, d.registradaEm,
     );
   },
 
@@ -103,7 +124,10 @@ export const armazem: ArmazemExecucao = {
       `SELECT * FROM sessao_executada WHERE sync_status = 'pendente' ORDER BY iniciada_em LIMIT ?`, limite);
     const series = await db.getAllAsync<LinhaSerie>(
       `SELECT * FROM serie_executada WHERE sync_status = 'pendente' ORDER BY registrada_em LIMIT ?`, Math.max(limite - sessoes.length, 0));
-    return { sessoes: sessoes.map(sessaoDe), series: series.map(serieDe) };
+    const dores = await db.getAllAsync<LinhaDor>(
+      `SELECT * FROM ocorrencia_dor WHERE sync_status = 'pendente' ORDER BY registrada_em LIMIT ?`,
+      Math.max(limite - sessoes.length - series.length, 0));
+    return { sessoes: sessoes.map(sessaoDe), series: series.map(serieDe), dores: dores.map(dorDe) };
   },
 
   async marcar(ids, status, erroMensagem = null) {
@@ -117,21 +141,23 @@ export const armazem: ArmazemExecucao = {
       await db.runAsync(
         `UPDATE serie_executada SET sync_status = ?, tentativas = tentativas + ?, erro_mensagem = ? WHERE id IN (${marcadores(ids.length)})`,
         status, incremento, erroMensagem, ...ids);
+      await db.runAsync(
+        `UPDATE ocorrencia_dor SET sync_status = ?, tentativas = tentativas + ? WHERE id IN (${marcadores(ids.length)})`,
+        status, incremento, ...ids);
     });
   },
 
   async recuperarEnviando() {
     const db = await banco();
-    await db.execAsync(`
-      UPDATE sessao_executada SET sync_status = 'pendente' WHERE sync_status = 'enviando';
-      UPDATE serie_executada SET sync_status = 'pendente' WHERE sync_status = 'enviando';`);
+    await db.execAsync(TABELAS_FILA.map((t) => `UPDATE ${t} SET sync_status = 'pendente' WHERE sync_status = 'enviando';`).join('\n'));
   },
 
   async reenfileirarErros() {
     const db = await banco();
     await db.execAsync(`
       UPDATE sessao_executada SET sync_status = 'pendente' WHERE sync_status = 'erro';
-      UPDATE serie_executada SET sync_status = 'pendente', erro_mensagem = NULL WHERE sync_status = 'erro';`);
+      UPDATE serie_executada SET sync_status = 'pendente', erro_mensagem = NULL WHERE sync_status = 'erro';
+      UPDATE ocorrencia_dor SET sync_status = 'pendente' WHERE sync_status = 'erro';`);
   },
 
   async contagem(): Promise<ContagemFila> {

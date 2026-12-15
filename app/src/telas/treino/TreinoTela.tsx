@@ -64,7 +64,7 @@ type PropsExecucao = {
 
 function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar }: PropsExecucao) {
   const insets = useSafeAreaInsets();
-  const { sessaoExecutada, registradas, totalPrescritas, registrar, pular, encerrar } = useSessaoExecucao(mesociclo, sessao, semana);
+  const { sessaoExecutada, registradas, totalPrescritas, registrar, pular, registrarDor, encerrar } = useSessaoExecucao(mesociclo, sessao, semana);
   const [fimDescanso, setFimDescanso] = useState<number | null>(null);
   const [encerrando, setEncerrando] = useState(false);
   const deload = mesociclo.semanas.find((s) => s.numero === semana)?.tipo === 'deload';
@@ -118,12 +118,13 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar }: 
             exercicio={ex}
             posicao={`${i + 1}/${visiveis.length}`}
             semana={semana}
-            degraus={degraus(ex.tipoEquipamento)}
+            degraus={degraus}
             recentes={recentes}
             sessaoExecutadaId={sessaoExecutada?.id}
             registradas={registradas}
             aoRegistrar={aoRegistrar}
             aoPular={pular}
+            aoRegistrarDor={registrarDor}
           />
         ))}
         <Text style={e.progresso}>
