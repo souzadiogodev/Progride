@@ -1,0 +1,135 @@
+import { useCallback, useMemo, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { RotasPrivadas } from '../../App';
+import { useAuth } from '../auth/AuthContext';
+import { armazem, type SessaoLocal } from '../execucao/armazem';
+import { sessaoDoDia, sessoesFeitasNaSemana } from '../execucao/dadosTreino';
+import { useDadosTreino } from '../execucao/DadosTreinoContext';
+import { cores, estilos } from '../tema';
+import { Botao } from './Botao';
+import { IndicadorSync } from './treino/IndicadorSync';
+
+type Props = NativeStackScreenProps<RotasPrivadas, 'Hoje'>;
+
+const capitalizar = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** T03 · Hoje */
+export function HojeTela({ navigation }: Props) {
+  const insets = useSafeAreaInsets();
+  const { usuario, sair } = useAuth();
+  const { dados, carregando, erro, recarregar } = useDadosTreino();
+  const [emAndamento, setEmAndamento] = useState<SessaoLocal | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      void armazem.sessaoEmAndamento().then(setEmAndamento);
+    }, []),
+  );
+
+  const mesociclo = dados?.mesociclo ?? null;
+  const semana = mesociclo?.semanaAtual ?? null;
+
+  const { feitas, sugerida } = useMemo(() => {
+    if (!mesociclo || semana == null) return { feitas: new Set<string>(), sugerida: null };
+    const f = sessoesFeitasNaSemana(dados?.recentes ?? [], mesociclo, semana);
+    return { feitas: f, sugerida: sessaoDoDia(mesociclo, f, new Date()) };
+  }, [dados?.recentes, mesociclo, semana]);
+
+  const semanaInfo = mesociclo?.semanas.find((s) => s.numero === semana);
+  const alertas = useMemo(
+    () => [...new Set(sugerida?.exercicios.flatMap((e) => e.alertas) ?? [])],
+    [sugerida],
+  );
+  const continuar = emAndamento && mesociclo?.sessoes.find((s) => s.id === emAndamento.sessaoId);
+
+  const abrir = (sessaoId: string, numeroSemana: number) => navigation.navigate('Treino', { sessaoId, semana: numeroSemana });
+
+  return (
+    <ScrollView
+      style={estilos.tela}
+      contentContainerStyle={[e.conteudo, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 }]}
+      refreshControl={<RefreshControl refreshing={carregando} onRefresh={recarregar} tintColor={cores.primaria} />}
+    >
+      <View style={e.topo}>
+        <Text style={estilos.titulo}>Olá, {usuario?.nome.split(' ')[0]}!</Text>
+        <Pressable accessibilityRole="button" onPress={sair} hitSlop={8}>
+          <Text style={estilos.link}>Sair</Text>
+        </Pressable>
+      </View>
+      <IndicadorSync />
+
+      {dados?.doCache && (
+        <Text style={e.faixa}>Servidor indisponível no momento — o treino de hoje continua funcionando. (pode estar desatualizado)</Text>
+      )}
+      {erro && !dados && <Text style={estilos.erro}>{erro} Puxe para tentar de novo.</Text>}
+
+      {continuar && (
+        <View style={e.cartao}>
+          <Text style={e.rotulo}>Treino em andamento</Text>
+          <Text style={e.titulo}>{continuar.nome} · Semana {emAndamento.semanaNumero}</Text>
+          <Botao titulo="Continuar treino" onPress={() => abrir(continuar.id, emAndamento.semanaNumero)} />
+        </View>
+      )}
+
+      {dados && !mesociclo && <Text style={estilos.subtitulo}>Nenhum mesociclo ativo. Importe ou crie um mesociclo para começar.</Text>}
+      {mesociclo && semana == null && (
+        <Text style={estilos.subtitulo}>O mesociclo {mesociclo.numero} não está em andamento hoje.</Text>
+      )}
+
+      {mesociclo && semana != null && (
+        <>
+          <Text style={e.rotulo}>
+            Mês {mesociclo.numero} · {capitalizar(mesociclo.fase)} · Semana {semana} de {mesociclo.semanasTotal}
+          </Text>
+          {semanaInfo?.tipo === 'deload' && (
+            <Text style={e.faixa}>Semana de deload{semanaInfo.observacao ? `: ${semanaInfo.observacao}` : ' — cargas mais leves e menos séries.'}</Text>
+          )}
+
+          {sugerida && !continuar ? (
+            <View style={e.cartao}>
+              <Text style={e.rotulo}>Treino de hoje</Text>
+              <Text style={e.titulo}>
+                {sugerida.nome} · {sugerida.exercicios.filter((x) => x.series.some((s) => s.semana === semana)).length} exercícios
+              </Text>
+              {alertas.map((a) => (
+                <Text key={a} style={e.alerta}>⚠ {a}</Text>
+              ))}
+              <Botao titulo="Começar treino" onPress={() => abrir(sugerida.id, semana)} />
+            </View>
+          ) : (
+            !continuar && <Text style={estilos.subtitulo}>Todas as sessões da semana foram feitas. 💪</Text>
+          )}
+
+          {/* RN-023: pode treinar outra sessão da semana em outro dia */}
+          <Text style={[e.rotulo, { marginTop: 8 }]}>Sessões da semana</Text>
+          {mesociclo.sessoes.map((s) => (
+            <Pressable key={s.id} accessibilityRole="button" style={e.sessao} onPress={() => abrir(s.id, semana)}>
+              <Text style={e.sessaoNome}>{s.nome}</Text>
+              <Text style={feitas.has(s.id) ? e.feita : e.pendente}>{feitas.has(s.id) ? '✓ feita' : 'pendente'}</Text>
+            </Pressable>
+          ))}
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+const e = StyleSheet.create({
+  conteudo: { padding: 20, gap: 12 },
+  topo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cartao: { backgroundColor: cores.superficie, borderRadius: 16, padding: 16, gap: 6 },
+  rotulo: { color: cores.textoSuave, fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 },
+  titulo: { color: cores.texto, fontSize: 20, fontWeight: '700' },
+  faixa: { color: cores.texto, backgroundColor: '#1E293B', borderRadius: 12, padding: 12 },
+  alerta: { color: '#FBBF24', fontSize: 13 },
+  sessao: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    borderColor: cores.borda, borderWidth: 1, borderRadius: 12, padding: 14,
+  },
+  sessaoNome: { color: cores.texto, fontSize: 16 },
+  feita: { color: cores.primaria },
+  pendente: { color: cores.textoSuave },
+});

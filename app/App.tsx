@@ -5,11 +5,18 @@ import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
 import { LoginTela } from './src/telas/LoginTela';
 import { CadastroTela } from './src/telas/CadastroTela';
-import { InicioTela } from './src/telas/InicioTela';
+import { HojeTela } from './src/telas/HojeTela';
+import { TreinoTela } from './src/telas/treino/TreinoTela';
+import { ResumoTela } from './src/telas/treino/ResumoTela';
+import { DadosTreinoProvider } from './src/execucao/DadosTreinoContext';
 import { cores } from './src/tema';
 
 export type RotasPublicas = { Login: undefined; Cadastro: undefined };
-export type RotasPrivadas = { Inicio: undefined };
+export type RotasPrivadas = {
+  Hoje: undefined;
+  Treino: { sessaoId: string; semana: number };
+  Resumo: { sessaoExecutadaId: string; sessaoId: string };
+};
 
 const Publica = createNativeStackNavigator<RotasPublicas>();
 const Privada = createNativeStackNavigator<RotasPrivadas>();
@@ -31,9 +38,13 @@ function Rotas() {
   }
 
   return usuario ? (
-    <Privada.Navigator screenOptions={{ headerShown: false }}>
-      <Privada.Screen name="Inicio" component={InicioTela} />
-    </Privada.Navigator>
+    <DadosTreinoProvider>
+      <Privada.Navigator screenOptions={{ headerShown: false }}>
+        <Privada.Screen name="Hoje" component={HojeTela} />
+        <Privada.Screen name="Treino" component={TreinoTela} />
+        <Privada.Screen name="Resumo" component={ResumoTela} options={{ gestureEnabled: false }} />
+      </Privada.Navigator>
+    </DadosTreinoProvider>
   ) : (
     <Publica.Navigator>
       <Publica.Screen name="Login" component={LoginTela} options={{ headerShown: false }} />

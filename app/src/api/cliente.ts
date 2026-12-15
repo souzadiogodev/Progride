@@ -3,6 +3,7 @@ import { apagarSeguro, gravarSeguro, lerSeguro } from '../armazenamento';
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8080').replace(/\/$/, '');
 
 const CHAVE_REFRESH = 'progride.refresh';
+const CHAVE_USUARIO = 'progride.usuario';
 
 export type Usuario = { id: string; nome: string; email: string; papeis: string[] };
 export type RespostaAutenticacao = {
@@ -30,11 +31,22 @@ export function definirAoExpirarSessao(fn: () => void) {
 export async function salvarSessao(r: RespostaAutenticacao) {
   accessToken = r.accessToken;
   await gravarSeguro(CHAVE_REFRESH, r.refreshToken);
+  await lembrarUsuario(r.usuario);
+}
+
+/** Dados públicos do usuário, para abrir o app sem internet (ADR-004). Só existe junto com o refresh token. */
+export const lembrarUsuario = (u: Usuario) => gravarSeguro(CHAVE_USUARIO, JSON.stringify(u));
+
+export async function usuarioLembrado(): Promise<Usuario | null> {
+  if (!(await lerSeguro(CHAVE_REFRESH))) return null;
+  const bruto = await lerSeguro(CHAVE_USUARIO);
+  return bruto ? (JSON.parse(bruto) as Usuario) : null;
 }
 
 export async function limparSessao() {
   accessToken = null;
   await apagarSeguro(CHAVE_REFRESH);
+  await apagarSeguro(CHAVE_USUARIO);
 }
 
 async function lerErro(res: Response): Promise<ErroApi> {

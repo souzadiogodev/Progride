@@ -1,0 +1,155 @@
+import * as SQLite from 'expo-sqlite';
+import type { SerieExecutada, SessaoExecutada } from '../../api/tipos';
+import type { ArmazemExecucao, ContagemFila, Pendentes, SerieLocal, SessaoLocal, StatusSync } from './tipos';
+
+export * from './tipos';
+
+// Celular: SQLite (docs/04-modelo-dados.md, "banco local do app").
+const VERSAO_ESQUEMA = 1;
+
+let conexao: Promise<SQLite.SQLiteDatabase> | null = null;
+
+function banco(): Promise<SQLite.SQLiteDatabase> {
+  conexao ??= (async () => {
+    const db = await SQLite.openDatabaseAsync('progride.db');
+    await db.execAsync(`
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS sessao_executada (
+        id TEXT PRIMARY KEY NOT NULL, sessao_id TEXT NOT NULL, semana_numero INTEGER NOT NULL,
+        iniciada_em TEXT NOT NULL, concluida_em TEXT, status TEXT NOT NULL, versao_mesociclo INTEGER NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'pendente', tentativas INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS serie_executada (
+        id TEXT PRIMARY KEY NOT NULL, sessao_executada_id TEXT NOT NULL, serie_prescrita_id TEXT, exercicio_id TEXT NOT NULL,
+        numero_serie INTEGER NOT NULL, carga_kg REAL, reps INTEGER, tempo_seg INTEGER, esforco_valor TEXT,
+        status TEXT NOT NULL, motivo_nao_realizada TEXT, corrige_serie_id TEXT, registrada_em TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'pendente', tentativas INTEGER NOT NULL DEFAULT 0, erro_mensagem TEXT);
+      CREATE INDEX IF NOT EXISTS ix_serie_sessao ON serie_executada (sessao_executada_id);
+      CREATE INDEX IF NOT EXISTS ix_serie_sync ON serie_executada (sync_status);
+      CREATE TABLE IF NOT EXISTS cache (chave TEXT PRIMARY KEY NOT NULL, valor TEXT NOT NULL);
+      PRAGMA user_version = ${VERSAO_ESQUEMA};
+    `);
+    return db;
+  })();
+  return conexao;
+}
+
+type LinhaSessao = {
+  id: string; sessao_id: string; semana_numero: number; iniciada_em: string; concluida_em: string | null;
+  status: SessaoLocal['status']; versao_mesociclo: number; sync_status: StatusSync; tentativas: number;
+};
+type LinhaSerie = {
+  id: string; sessao_executada_id: string; serie_prescrita_id: string | null; exercicio_id: string; numero_serie: number;
+  carga_kg: number | null; reps: number | null; tempo_seg: number | null; esforco_valor: SerieLocal['esforcoValor'];
+  status: SerieLocal['status']; motivo_nao_realizada: string | null; corrige_serie_id: string | null; registrada_em: string;
+  sync_status: StatusSync; tentativas: number; erro_mensagem: string | null;
+};
+
+const sessaoDe = (l: LinhaSessao): SessaoLocal => ({
+  id: l.id, sessaoId: l.sessao_id, semanaNumero: l.semana_numero, iniciadaEm: l.iniciada_em, concluidaEm: l.concluida_em,
+  status: l.status, versaoMesociclo: l.versao_mesociclo, syncStatus: l.sync_status, tentativas: l.tentativas,
+});
+const serieDe = (l: LinhaSerie): SerieLocal => ({
+  id: l.id, sessaoExecutadaId: l.sessao_executada_id, seriePrescritaId: l.serie_prescrita_id, exercicioId: l.exercicio_id,
+  numeroSerie: l.numero_serie, cargaKg: l.carga_kg, reps: l.reps, tempoSeg: l.tempo_seg, esforcoValor: l.esforco_valor,
+  status: l.status, motivoNaoRealizada: l.motivo_nao_realizada, corrigeSerieId: l.corrige_serie_id, registradaEm: l.registrada_em,
+  syncStatus: l.sync_status, tentativas: l.tentativas, erroMensagem: l.erro_mensagem,
+});
+
+const marcadores = (n: number) => Array(n).fill('?').join(',');
+
+export const armazem: ArmazemExecucao = {
+  async salvarSessao(s: SessaoExecutada) {
+    const db = await banco();
+    await db.runAsync(
+      `INSERT INTO sessao_executada (id, sessao_id, semana_numero, iniciada_em, concluida_em, status, versao_mesociclo, sync_status, tentativas)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pendente', 0)
+       ON CONFLICT (id) DO UPDATE SET concluida_em = excluded.concluida_em, status = excluded.status, sync_status = 'pendente', tentativas = 0`,
+      s.id, s.sessaoId, s.semanaNumero, s.iniciadaEm, s.concluidaEm, s.status, s.versaoMesociclo,
+    );
+  },
+
+  // Append-only: uma série já gravada nunca é alterada (correção = novo id, RN-038).
+  async salvarSerie(s: SerieExecutada) {
+    const db = await banco();
+    await db.runAsync(
+      `INSERT OR IGNORE INTO serie_executada (id, sessao_executada_id, serie_prescrita_id, exercicio_id, numero_serie, carga_kg, reps,
+         tempo_seg, esforco_valor, status, motivo_nao_realizada, corrige_serie_id, registrada_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      s.id, s.sessaoExecutadaId, s.seriePrescritaId, s.exercicioId, s.numeroSerie, s.cargaKg, s.reps, s.tempoSeg,
+      s.esforcoValor, s.status, s.motivoNaoRealizada, s.corrigeSerieId, s.registradaEm,
+    );
+  },
+
+  async sessao(id) {
+    const l = await (await banco()).getFirstAsync<LinhaSessao>('SELECT * FROM sessao_executada WHERE id = ?', id);
+    return l ? sessaoDe(l) : null;
+  },
+
+  async sessaoEmAndamento() {
+    const l = await (await banco()).getFirstAsync<LinhaSessao>(
+      `SELECT * FROM sessao_executada WHERE status = 'em_andamento' ORDER BY iniciada_em DESC LIMIT 1`);
+    return l ? sessaoDe(l) : null;
+  },
+
+  async seriesDaSessao(sessaoExecutadaId) {
+    const linhas = await (await banco()).getAllAsync<LinhaSerie>(
+      'SELECT * FROM serie_executada WHERE sessao_executada_id = ? ORDER BY registrada_em', sessaoExecutadaId);
+    return linhas.map(serieDe);
+  },
+
+  async pendentes(limite): Promise<Pendentes> {
+    const db = await banco();
+    const sessoes = await db.getAllAsync<LinhaSessao>(
+      `SELECT * FROM sessao_executada WHERE sync_status = 'pendente' ORDER BY iniciada_em LIMIT ?`, limite);
+    const series = await db.getAllAsync<LinhaSerie>(
+      `SELECT * FROM serie_executada WHERE sync_status = 'pendente' ORDER BY registrada_em LIMIT ?`, Math.max(limite - sessoes.length, 0));
+    return { sessoes: sessoes.map(sessaoDe), series: series.map(serieDe) };
+  },
+
+  async marcar(ids, status, erroMensagem = null) {
+    if (ids.length === 0) return;
+    const db = await banco();
+    const incremento = status === 'pendente' || status === 'erro' ? 1 : 0;
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        `UPDATE sessao_executada SET sync_status = ?, tentativas = tentativas + ? WHERE id IN (${marcadores(ids.length)})`,
+        status, incremento, ...ids);
+      await db.runAsync(
+        `UPDATE serie_executada SET sync_status = ?, tentativas = tentativas + ?, erro_mensagem = ? WHERE id IN (${marcadores(ids.length)})`,
+        status, incremento, erroMensagem, ...ids);
+    });
+  },
+
+  async recuperarEnviando() {
+    const db = await banco();
+    await db.execAsync(`
+      UPDATE sessao_executada SET sync_status = 'pendente' WHERE sync_status = 'enviando';
+      UPDATE serie_executada SET sync_status = 'pendente' WHERE sync_status = 'enviando';`);
+  },
+
+  async reenfileirarErros() {
+    const db = await banco();
+    await db.execAsync(`
+      UPDATE sessao_executada SET sync_status = 'pendente' WHERE sync_status = 'erro';
+      UPDATE serie_executada SET sync_status = 'pendente', erro_mensagem = NULL WHERE sync_status = 'erro';`);
+  },
+
+  async contagem(): Promise<ContagemFila> {
+    const l = await (await banco()).getFirstAsync<{ aguardando: number; erro: number }>(`
+      SELECT
+        (SELECT COUNT(*) FROM serie_executada WHERE sync_status IN ('pendente','enviando')) AS aguardando,
+        (SELECT COUNT(*) FROM serie_executada WHERE sync_status = 'erro') AS erro`);
+    return { aguardando: l?.aguardando ?? 0, erro: l?.erro ?? 0 };
+  },
+
+  async lerCache<T>(chave: string) {
+    const l = await (await banco()).getFirstAsync<{ valor: string }>('SELECT valor FROM cache WHERE chave = ?', chave);
+    return l ? (JSON.parse(l.valor) as T) : null;
+  },
+
+  async gravarCache(chave, valor) {
+    await (await banco()).runAsync(
+      'INSERT INTO cache (chave, valor) VALUES (?, ?) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor',
+      chave, JSON.stringify(valor));
+  },
+};

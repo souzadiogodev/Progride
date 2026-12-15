@@ -1,0 +1,149 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { RotasPrivadas } from '../../../App';
+import type { ExercicioPrescrito, Mesociclo, Sessao, SessaoComSeries } from '../../api/tipos';
+import type { Degraus } from '../../dominio/degraus';
+import { useDadosTreino } from '../../execucao/DadosTreinoContext';
+import { sincronizador } from '../../execucao/sincronizador';
+import { useSessaoExecucao, type RegistroSerie } from '../../execucao/useSessaoExecucao';
+import { cores, estilos } from '../../tema';
+import { Botao } from '../Botao';
+import { CartaoExercicio } from './CartaoExercicio';
+import { IndicadorSync } from './IndicadorSync';
+import { TimerDescanso } from './TimerDescanso';
+
+type Props = NativeStackScreenProps<RotasPrivadas, 'Treino'>;
+
+const DESCANSO_PADRAO_SEG = 90;
+const INTERVALO_SYNC_MS = 30_000;
+
+/** RN-025: em superset o descanso só começa depois do último exercício do grupo. */
+function ehUltimoDoSuperset(sessao: Sessao, exercicio: ExercicioPrescrito) {
+  if (!exercicio.grupoSuperset) return true;
+  const grupo = sessao.exercicios.filter((e) => e.grupoSuperset === exercicio.grupoSuperset);
+  return grupo[grupo.length - 1]?.id === exercicio.id;
+}
+
+export function TreinoTela({ route, navigation }: Props) {
+  const { dados, degraus } = useDadosTreino();
+  const mesociclo = dados?.mesociclo;
+  const sessao = mesociclo?.sessoes.find((s) => s.id === route.params.sessaoId);
+
+  if (!mesociclo || !sessao) {
+    return (
+      <View style={[estilos.tela, estilos.conteudo]}>
+        <Text style={estilos.subtitulo}>Sessão não encontrada no mesociclo ativo.</Text>
+        <Botao titulo="Voltar" onPress={() => navigation.goBack()} />
+      </View>
+    );
+  }
+
+  return (
+    <Execucao
+      key={`${sessao.id}-${route.params.semana}`}
+      mesociclo={mesociclo}
+      sessao={sessao}
+      semana={route.params.semana}
+      degraus={degraus}
+      recentes={dados.recentes}
+      aoEncerrar={(id) => navigation.replace('Resumo', { sessaoExecutadaId: id, sessaoId: sessao.id })}
+    />
+  );
+}
+
+type PropsExecucao = {
+  mesociclo: Mesociclo;
+  sessao: Sessao;
+  semana: number;
+  degraus: (tipoEquipamento: string) => Degraus;
+  recentes: SessaoComSeries[];
+  aoEncerrar: (sessaoExecutadaId: string) => void;
+};
+
+function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar }: PropsExecucao) {
+  const insets = useSafeAreaInsets();
+  const { sessaoExecutada, registradas, totalPrescritas, registrar, pular, encerrar } = useSessaoExecucao(mesociclo, sessao, semana);
+  const [fimDescanso, setFimDescanso] = useState<number | null>(null);
+  const [encerrando, setEncerrando] = useState(false);
+  const deload = mesociclo.semanas.find((s) => s.numero === semana)?.tipo === 'deload';
+
+  // Envio periódico durante o treino (docs/02, fluxo de sincronização)
+  useEffect(() => {
+    const id = setInterval(() => void sincronizador.sincronizar(), INTERVALO_SYNC_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  const aoRegistrar = useCallback(
+    (exercicio: ExercicioPrescrito, r: RegistroSerie) => {
+      void registrar(r);
+      // Tocar na sensação inicia o descanso (T04); correção não reinicia o timer.
+      if (!r.corrigeSerieId && ehUltimoDoSuperset(sessao, exercicio))
+        setFimDescanso(Date.now() + (exercicio.descansoSeg ?? DESCANSO_PADRAO_SEG) * 1000);
+    },
+    [registrar, sessao],
+  );
+
+  const pularDescanso = useCallback(() => setFimDescanso(null), []);
+
+  const visiveis = useMemo(
+    () => sessao.exercicios.filter((e) => e.series.some((s) => s.semana === semana)),
+    [sessao.exercicios, semana],
+  );
+
+  const finalizar = async () => {
+    setEncerrando(true);
+    const encerrada = await encerrar();
+    if (encerrada) aoEncerrar(encerrada.id);
+    else setEncerrando(false);
+  };
+
+  return (
+    <View style={[estilos.tela, { paddingTop: insets.top }]}>
+      <View style={e.topo}>
+        <Text style={e.titulo}>
+          {sessao.nome} · Semana {semana}
+        </Text>
+        <IndicadorSync />
+      </View>
+
+      <ScrollView contentContainerStyle={[e.lista, { paddingBottom: 120 + insets.bottom }]} keyboardShouldPersistTaps="handled">
+        {deload && (
+          <Text style={e.deload}>Semana de deload: cargas mais leves e menos séries para recuperar.</Text>
+        )}
+        {visiveis.map((ex, i) => (
+          <CartaoExercicio
+            key={ex.id}
+            exercicio={ex}
+            posicao={`${i + 1}/${visiveis.length}`}
+            semana={semana}
+            degraus={degraus(ex.tipoEquipamento)}
+            recentes={recentes}
+            sessaoExecutadaId={sessaoExecutada?.id}
+            registradas={registradas}
+            aoRegistrar={aoRegistrar}
+            aoPular={pular}
+          />
+        ))}
+        <Text style={e.progresso}>
+          {registradas.size} de {totalPrescritas} séries registradas
+        </Text>
+        <Botao titulo="Encerrar treino" onPress={finalizar} carregando={encerrando || !sessaoExecutada} />
+      </ScrollView>
+
+      <View style={[e.timer, { bottom: 16 + insets.bottom }]} pointerEvents="box-none">
+        <TimerDescanso fimEm={fimDescanso} aoTerminar={pularDescanso} />
+      </View>
+    </View>
+  );
+}
+
+const e = StyleSheet.create({
+  topo: { paddingHorizontal: 16, paddingVertical: 12, borderBottomColor: cores.borda, borderBottomWidth: 1, gap: 4 },
+  titulo: { color: cores.texto, fontSize: 20, fontWeight: '700' },
+  lista: { padding: 16, gap: 16 },
+  deload: { color: cores.texto, backgroundColor: '#1E293B', borderRadius: 12, padding: 12 },
+  progresso: { color: cores.textoSuave, textAlign: 'center' },
+  timer: { position: 'absolute', left: 16, right: 16 },
+});

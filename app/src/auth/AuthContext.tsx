@@ -24,11 +24,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         if (await cliente.renovarSessao()) {
           const usuario = await cliente.api<Usuario>('/eu');
+          await cliente.lembrarUsuario(usuario);
           setEstado({ carregando: false, usuario });
           return;
         }
-      } catch {
-        // sem conexão: cai na tela de login
+      } catch (e) {
+        // ADR-004: sem conexão, entra com o último usuário para o treino funcionar offline;
+        // o token é renovado na primeira chamada que voltar a ter rede.
+        if (e instanceof cliente.ErroApi && e.status === 0) {
+          const lembrado = await cliente.usuarioLembrado();
+          if (lembrado) {
+            setEstado({ carregando: false, usuario: lembrado });
+            return;
+          }
+        }
       }
       setEstado({ carregando: false, usuario: null });
     })();

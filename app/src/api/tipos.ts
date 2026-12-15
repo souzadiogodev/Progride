@@ -1,0 +1,109 @@
+// Contratos da API (espelham os DTOs do módulo Treino/Academia).
+
+export type SeriePrescrita = {
+  id: string;
+  semana: number;
+  numero: number;
+  tipo: 'aquecimento' | 'trabalho' | 'back_off';
+  intensidadeTipo: string;
+  cargaKg: number | null;
+};
+
+export type LimiteEsforco = 'pode_no_talo' | 'ultima_no_talo' | 'parar_no_apertado';
+
+export type ExercicioPrescrito = {
+  id: string;
+  exercicioId: string;
+  nome: string;
+  tipoEquipamento: string;
+  tipoMedida: 'carga_reps' | 'tempo' | string;
+  ordem: number;
+  grupoSuperset: string | null;
+  repsMin: number | null;
+  repsMax: number | null;
+  tempoMinSeg: number | null;
+  tempoMaxSeg: number | null;
+  descansoSeg: number | null;
+  limiteEsforco: LimiteEsforco;
+  observacao: string | null;
+  dicasTecnicas: string | null;
+  substitutoId: string | null;
+  alertas: string[];
+  series: SeriePrescrita[];
+};
+
+export type Sessao = {
+  id: string;
+  nome: string;
+  ordem: number;
+  diaSemanaSugerido: number | null;
+  observacao: string | null;
+  exercicios: ExercicioPrescrito[];
+};
+
+export type Semana = { numero: number; tipo: 'normal' | 'deload'; observacao: string | null };
+
+export type Mesociclo = {
+  id: string;
+  numero: number;
+  fase: string;
+  semanasTotal: number;
+  dataInicio: string;
+  semanaAtual: number | null;
+  briefing: string | null;
+  escalaEsforco: string;
+  status: string;
+  versao: number;
+  semanas: Semana[];
+  sessoes: Sessao[];
+};
+
+export type Incremento = {
+  tipoEquipamento: string;
+  incrementoKg: number;
+  cargaMinKg: number;
+  cargaMaxKg: number | null;
+  valoresEspecificos: number[] | null;
+};
+
+export type PerfilAcademia = { id: string; nome: string; incrementos: Incremento[] };
+
+// ---- Execução (ADR-004) ----
+
+export type Sensacao = 'sobrou' | 'apertado' | 'no_talo';
+export type StatusSessaoExecutada = 'em_andamento' | 'concluida' | 'parcial';
+export type StatusSerieExecutada = 'realizada' | 'nao_realizada';
+
+export type SessaoExecutada = {
+  id: string;
+  sessaoId: string;
+  semanaNumero: number;
+  iniciadaEm: string;
+  concluidaEm: string | null;
+  status: StatusSessaoExecutada;
+  versaoMesociclo: number;
+};
+
+export type SerieExecutada = {
+  id: string;
+  sessaoExecutadaId: string;
+  seriePrescritaId: string | null;
+  exercicioId: string;
+  numeroSerie: number;
+  cargaKg: number | null;
+  reps: number | null;
+  tempoSeg: number | null;
+  esforcoValor: Sensacao | null;
+  status: StatusSerieExecutada;
+  motivoNaoRealizada: string | null;
+  corrigeSerieId: string | null;
+  registradaEm: string;
+};
+
+export type CodigoRejeicao = 'invalida' | 'conflito' | 'nao_encontrada' | 'prazo_expirado';
+export type ResultadoLote = {
+  confirmadas: string[];
+  rejeitadas: { id: string; codigo: CodigoRejeicao; mensagem: string }[];
+};
+
+export type SessaoComSeries = { sessao: SessaoExecutada; series: SerieExecutada[] };
