@@ -111,5 +111,15 @@ public static class Endpoints
         });
     }
 
+    public static void MapExecucao(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/treino/execucoes").RequireAuthorization();
+        // ADR-004 / RN-039C: lote idempotente (upsert por id gerado no app)
+        g.MapPost("/lote", (LoteExecucao lote, ClaimsPrincipal user, ServicoExecucao s, CancellationToken ct) =>
+            Validar(() => s.ReceberLoteAsync(user.UsuarioId(), lote, ct)));
+        g.MapGet("/recentes", async (int? dias, ClaimsPrincipal user, ServicoExecucao s, CancellationToken ct) =>
+            Results.Ok(await s.RecentesAsync(user.UsuarioId(), dias ?? 30, ct)));
+    }
+
     public record MotivoDto(string? Motivo);
 }

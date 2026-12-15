@@ -85,6 +85,7 @@ app.MapCatalogo();
 app.MapAcademia();
 app.MapAvaliacao();
 app.MapTreino();
+app.MapExecucao();
 
 app.Run();
 

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\Treino.Application\Treino.Application.csproj" />
@@ -7,6 +7,10 @@
   <ItemGroup>
     <PackageReference Include="EFCore.NamingConventions" Version="10.*" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Treino.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

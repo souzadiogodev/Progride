@@ -11,6 +11,8 @@ public class TreinoDbContext(DbContextOptions<TreinoDbContext> options) : DbCont
     public const string Schema = "treino";
 
     public DbSet<Mesociclo> Mesociclos => Set<Mesociclo>();
+    public DbSet<SessaoExecutada> SessoesExecutadas => Set<SessaoExecutada>();
+    public DbSet<SerieExecutada> SeriesExecutadas => Set<SerieExecutada>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -65,6 +67,36 @@ public class TreinoDbContext(DbContextOptions<TreinoDbContext> options) : DbCont
             e.Property(x => x.TecnicaParams).HasColumnType("jsonb");
             e.HasIndex(x => new { x.ExercicioPrescritoId, x.SemanaNumero, x.NumeroSerie }).IsUnique();
         });
+
+        // ADR-004: ids gerados no app — o banco nunca gera.
+        b.Entity<SessaoExecutada>(e =>
+        {
+            e.ToTable("sessao_executada", t =>
+            {
+                t.HasCheckConstraint("ck_sessao_executada_status", "status IN ('em_andamento','concluida','parcial')");
+                t.HasCheckConstraint("ck_sessao_executada_semana", "semana_numero BETWEEN 1 AND 16");
+            });
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.HasOne<Sessao>().WithMany().HasForeignKey(x => x.SessaoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.ClienteId, x.IniciadaEm });
+        });
+
+        b.Entity<SerieExecutada>(e =>
+        {
+            e.ToTable("serie_executada", t =>
+            {
+                t.HasCheckConstraint("ck_serie_executada_status", "status IN ('realizada','nao_realizada')");
+                t.HasCheckConstraint("ck_serie_executada_esforco", "esforco_valor IS NULL OR esforco_valor IN ('sobrou','apertado','no_talo')");
+                t.HasCheckConstraint("ck_serie_executada_nao_corrige_a_si", "corrige_serie_id IS NULL OR corrige_serie_id <> id");
+            });
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.CargaKg).HasPrecision(6, 2);
+            e.Property(x => x.RirNormalizado).HasPrecision(4, 1);
+            e.HasOne<SessaoExecutada>().WithMany().HasForeignKey(x => x.SessaoExecutadaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<SerieExecutada>().WithMany().HasForeignKey(x => x.CorrigeSerieId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.ExercicioId, x.RegistradaEm });
+            e.HasIndex(x => x.SessaoExecutadaId);
+        });
     }
 }
 
@@ -98,6 +130,58 @@ internal class RepositorioMesociclos(TreinoDbContext db) : IRepositorioMesociclo
     }
 }
 
+internal class RepositorioExecucao(TreinoDbContext db) : IRepositorioExecucao
+{
+    public Task<SessaoPrescritaInfo?> SessaoPrescritaAsync(Guid clienteId, Guid sessaoId, CancellationToken ct) =>
+        (from s in db.Set<Sessao>()
+         join m in db.Mesociclos on s.MesocicloId equals m.Id
+         where s.Id == sessaoId && m.ClienteId == clienteId
+         select new SessaoPrescritaInfo(m.Id, m.SemanasTotal))
+        .AsNoTracking().FirstOrDefaultAsync(ct);
+
+    public Task<bool> SeriePrescritaPertenceAsync(Guid sessaoId, Guid seriePrescritaId, CancellationToken ct) =>
+        (from sp in db.Set<SeriePrescrita>()
+         join ep in db.Set<ExercicioPrescrito>() on sp.ExercicioPrescritoId equals ep.Id
+         where sp.Id == seriePrescritaId && ep.SessaoId == sessaoId
+         select sp.Id).AnyAsync(ct);
+
+    // Rastreada: o status pode ser atualizado em seguida (RN-042).
+    public Task<SessaoExecutada?> ObterSessaoAsync(Guid id, CancellationToken ct) =>
+        db.SessoesExecutadas.FirstOrDefaultAsync(s => s.Id == id, ct);
+
+    public async Task<bool> InserirSessaoSeNovaAsync(SessaoExecutada s, CancellationToken ct) =>
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO treino.sessao_executada
+              (id, sessao_id, cliente_id, semana_numero, iniciada_em, concluida_em, status, versao_mesociclo, criado_em, atualizado_em)
+            VALUES ({s.Id}, {s.SessaoId}, {s.ClienteId}, {s.SemanaNumero}, {s.IniciadaEm}, {s.ConcluidaEm}, {s.Status},
+                    {s.VersaoMesociclo}, {s.CriadoEm}, {s.AtualizadoEm})
+            ON CONFLICT (id) DO NOTHING
+            """, ct) == 1;
+
+    public Task<SerieExecutada?> ObterSerieAsync(Guid id, CancellationToken ct) =>
+        db.SeriesExecutadas.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct);
+
+    // RN-039C: atômico no banco — envios concorrentes do mesmo id nunca duplicam nem sobrescrevem.
+    public async Task<bool> InserirSerieSeNovaAsync(SerieExecutada s, CancellationToken ct) =>
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO treino.serie_executada
+              (id, sessao_executada_id, serie_prescrita_id, exercicio_id, numero_serie, carga_kg, reps, tempo_seg,
+               esforco_valor, rir_normalizado, status, motivo_nao_realizada, corrige_serie_id, registrada_em, recebida_em)
+            VALUES ({s.Id}, {s.SessaoExecutadaId}, {s.SeriePrescritaId}, {s.ExercicioId}, {s.NumeroSerie}, {s.CargaKg}, {s.Reps},
+                    {s.TempoSeg}, {s.EsforcoValor}, {s.RirNormalizado}, {s.Status}, {s.MotivoNaoRealizada}, {s.CorrigeSerieId},
+                    {s.RegistradaEm}, {s.RecebidaEm})
+            ON CONFLICT (id) DO NOTHING
+            """, ct) == 1;
+
+    public Task<List<SessaoExecutada>> SessoesDesdeAsync(Guid clienteId, DateTimeOffset desde, CancellationToken ct) =>
+        db.SessoesExecutadas.AsNoTracking().Where(s => s.ClienteId == clienteId && s.IniciadaEm >= desde).ToListAsync(ct);
+
+    public Task<List<SerieExecutada>> SeriesDasSessoesAsync(IReadOnlyCollection<Guid> sessaoIds, CancellationToken ct) =>
+        db.SeriesExecutadas.AsNoTracking().Where(s => sessaoIds.Contains(s.SessaoExecutadaId)).ToListAsync(ct);
+
+    public Task SalvarAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+}
+
 public static class DependencyInjection
 {
     public static IServiceCollection AddModuloTreino(this IServiceCollection services, IConfiguration config)
@@ -107,6 +191,8 @@ public static class DependencyInjection
             .UseSnakeCaseNamingConvention());
         services.AddScoped<IRepositorioMesociclos, RepositorioMesociclos>();
         services.AddScoped<ServicoMesociclos>();
+        services.AddScoped<IRepositorioExecucao, RepositorioExecucao>();
+        services.AddScoped<ServicoExecucao>();
         return services;
     }
 }

@@ -254,6 +254,93 @@ namespace Treino.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Treino.Domain.SerieExecutada", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("CargaKg")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("carga_kg");
+
+                    b.Property<Guid?>("CorrigeSerieId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("corrige_serie_id");
+
+                    b.Property<string>("EsforcoValor")
+                        .HasColumnType("text")
+                        .HasColumnName("esforco_valor");
+
+                    b.Property<Guid>("ExercicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exercicio_id");
+
+                    b.Property<string>("MotivoNaoRealizada")
+                        .HasColumnType("text")
+                        .HasColumnName("motivo_nao_realizada");
+
+                    b.Property<int>("NumeroSerie")
+                        .HasColumnType("integer")
+                        .HasColumnName("numero_serie");
+
+                    b.Property<DateTimeOffset>("RecebidaEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recebida_em");
+
+                    b.Property<DateTimeOffset>("RegistradaEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("registrada_em");
+
+                    b.Property<int?>("Reps")
+                        .HasColumnType("integer")
+                        .HasColumnName("reps");
+
+                    b.Property<decimal?>("RirNormalizado")
+                        .HasPrecision(4, 1)
+                        .HasColumnType("numeric(4,1)")
+                        .HasColumnName("rir_normalizado");
+
+                    b.Property<Guid?>("SeriePrescritaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("serie_prescrita_id");
+
+                    b.Property<Guid>("SessaoExecutadaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sessao_executada_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<int?>("TempoSeg")
+                        .HasColumnType("integer")
+                        .HasColumnName("tempo_seg");
+
+                    b.HasKey("Id")
+                        .HasName("pk_serie_executada");
+
+                    b.HasIndex("CorrigeSerieId")
+                        .HasDatabaseName("ix_serie_executada_corrige_serie_id");
+
+                    b.HasIndex("SessaoExecutadaId")
+                        .HasDatabaseName("ix_serie_executada_sessao_executada_id");
+
+                    b.HasIndex("ExercicioId", "RegistradaEm")
+                        .HasDatabaseName("ix_serie_executada_exercicio_id_registrada_em");
+
+                    b.ToTable("serie_executada", "treino", t =>
+                        {
+                            t.HasCheckConstraint("ck_serie_executada_esforco", "esforco_valor IS NULL OR esforco_valor IN ('sobrou','apertado','no_talo')");
+
+                            t.HasCheckConstraint("ck_serie_executada_nao_corrige_a_si", "corrige_serie_id IS NULL OR corrige_serie_id <> id");
+
+                            t.HasCheckConstraint("ck_serie_executada_status", "status IN ('realizada','nao_realizada')");
+                        });
+                });
+
             modelBuilder.Entity("Treino.Domain.SeriePrescrita", b =>
                 {
                     b.Property<Guid>("Id")
@@ -372,6 +459,66 @@ namespace Treino.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Treino.Domain.SessaoExecutada", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("atualizado_em");
+
+                    b.Property<Guid>("ClienteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cliente_id");
+
+                    b.Property<DateTimeOffset?>("ConcluidaEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("concluida_em");
+
+                    b.Property<DateTimeOffset>("CriadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("criado_em");
+
+                    b.Property<DateTimeOffset>("IniciadaEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("iniciada_em");
+
+                    b.Property<int>("SemanaNumero")
+                        .HasColumnType("integer")
+                        .HasColumnName("semana_numero");
+
+                    b.Property<Guid>("SessaoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sessao_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<int>("VersaoMesociclo")
+                        .HasColumnType("integer")
+                        .HasColumnName("versao_mesociclo");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sessao_executada");
+
+                    b.HasIndex("SessaoId")
+                        .HasDatabaseName("ix_sessao_executada_sessao_id");
+
+                    b.HasIndex("ClienteId", "IniciadaEm")
+                        .HasDatabaseName("ix_sessao_executada_cliente_id_iniciada_em");
+
+                    b.ToTable("sessao_executada", "treino", t =>
+                        {
+                            t.HasCheckConstraint("ck_sessao_executada_semana", "semana_numero BETWEEN 1 AND 16");
+
+                            t.HasCheckConstraint("ck_sessao_executada_status", "status IN ('em_andamento','concluida','parcial')");
+                        });
+                });
+
             modelBuilder.Entity("Treino.Domain.ExercicioPrescrito", b =>
                 {
                     b.HasOne("Treino.Domain.Sessao", null)
@@ -392,6 +539,22 @@ namespace Treino.Infrastructure.Migrations
                         .HasConstraintName("fk_semana_mesociclos_mesociclo_id");
                 });
 
+            modelBuilder.Entity("Treino.Domain.SerieExecutada", b =>
+                {
+                    b.HasOne("Treino.Domain.SerieExecutada", null)
+                        .WithMany()
+                        .HasForeignKey("CorrigeSerieId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_serie_executada_serie_executada_corrige_serie_id");
+
+                    b.HasOne("Treino.Domain.SessaoExecutada", null)
+                        .WithMany()
+                        .HasForeignKey("SessaoExecutadaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_serie_executada_sessao_executada_sessao_executada_id");
+                });
+
             modelBuilder.Entity("Treino.Domain.SeriePrescrita", b =>
                 {
                     b.HasOne("Treino.Domain.ExercicioPrescrito", null)
@@ -410,6 +573,16 @@ namespace Treino.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_sessao_mesociclos_mesociclo_id");
+                });
+
+            modelBuilder.Entity("Treino.Domain.SessaoExecutada", b =>
+                {
+                    b.HasOne("Treino.Domain.Sessao", null)
+                        .WithMany()
+                        .HasForeignKey("SessaoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_sessao_executada_sessao_sessao_id");
                 });
 
             modelBuilder.Entity("Treino.Domain.ExercicioPrescrito", b =>
