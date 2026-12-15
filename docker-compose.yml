@@ -28,6 +28,7 @@ services:
       ConnectionStrings__Progride: Host=db;Database=progride;Username=progride;Password=${POSTGRES_PASSWORD:-progride_dev}
       Jwt__Chave: ${JWT_CHAVE:?defina JWT_CHAVE no arquivo .env}
       AplicarMigrationsAoIniciar: "true"
+      Cors__Origens__0: ${CORS_ORIGEM_WEB:-http://localhost:8081}
     ports:
       - "127.0.0.1:8080:8080"
 

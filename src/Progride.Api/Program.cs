@@ -48,6 +48,14 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1) }));
 });
 
+// ADR-010: o app web/PWA chama a API de outra origem. Só as origens configuradas são aceitas
+// (Cors:Origens, ex.: Cors__Origens__0=https://app.dominio). Sem configuração, nenhuma origem é liberada.
+var origensCors = builder.Configuration.GetSection("Cors:Origens").Get<string[]>() ?? [];
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    .WithOrigins(origensCors)
+    .AllowAnyHeader()
+    .AllowAnyMethod()));
+
 builder.Services.AddProblemDetails();
 
 var app = builder.Build();
@@ -66,6 +74,7 @@ if (app.Configuration.GetValue("AplicarMigrationsAoIniciar", false))
 }
 
 app.UseExceptionHandler();
+app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

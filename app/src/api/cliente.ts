@@ -1,4 +1,4 @@
-import * as SecureStore from 'expo-secure-store';
+import { apagarSeguro, gravarSeguro, lerSeguro } from '../armazenamento';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8080').replace(/\/$/, '');
 
@@ -18,7 +18,7 @@ export class ErroApi extends Error {
   }
 }
 
-// O access token fica só em memória; o refresh token no SecureStore (T01).
+// O access token fica só em memória; o refresh token no armazenamento seguro da plataforma (T01, ADR-010).
 let accessToken: string | null = null;
 let aoExpirarSessao: (() => void) | null = null;
 let renovando: Promise<boolean> | null = null;
@@ -29,12 +29,12 @@ export function definirAoExpirarSessao(fn: () => void) {
 
 export async function salvarSessao(r: RespostaAutenticacao) {
   accessToken = r.accessToken;
-  await SecureStore.setItemAsync(CHAVE_REFRESH, r.refreshToken);
+  await gravarSeguro(CHAVE_REFRESH, r.refreshToken);
 }
 
 export async function limparSessao() {
   accessToken = null;
-  await SecureStore.deleteItemAsync(CHAVE_REFRESH);
+  await apagarSeguro(CHAVE_REFRESH);
 }
 
 async function lerErro(res: Response): Promise<ErroApi> {
@@ -61,7 +61,7 @@ async function enviar(caminho: string, init: RequestInit = {}, autenticado = tru
 export function renovarSessao(): Promise<boolean> {
   renovando ??= (async () => {
     try {
-      const refreshToken = await SecureStore.getItemAsync(CHAVE_REFRESH);
+      const refreshToken = await lerSeguro(CHAVE_REFRESH);
       if (!refreshToken) return false;
       const res = await enviar('/auth/renovar', { method: 'POST', body: JSON.stringify({ refreshToken }) }, false);
       if (!res.ok) {
@@ -100,7 +100,7 @@ export async function autenticar(
 }
 
 export async function sair() {
-  const refreshToken = await SecureStore.getItemAsync(CHAVE_REFRESH);
+  const refreshToken = await lerSeguro(CHAVE_REFRESH);
   if (refreshToken) {
     await enviar('/auth/sair', { method: 'POST', body: JSON.stringify({ refreshToken }) }, false).catch(() => {});
   }
