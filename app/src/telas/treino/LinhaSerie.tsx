@@ -6,6 +6,7 @@ import type { SerieLocal } from '../../execucao/armazem';
 import type { PuloSerie, RegistroSerie } from '../../execucao/useSessaoExecucao';
 import { formatarKg, formatarNumero, lerNumero, ROTULO_SENSACAO, ROTULO_SENSACAO_CURTO } from '../../formato';
 import { cores } from '../../tema';
+import { Cronometro } from './Cronometro';
 
 type Props = {
   exercicio: ExercicioPrescrito;
@@ -109,6 +110,9 @@ export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degra
         </View>
       ) : (
         <>
+          {porTempo && (
+            <Cronometro alvoMinSeg={exercicio.tempoMinSeg} alvoMaxSeg={exercicio.tempoMaxSeg} aoParar={(seg) => setQuantidade(String(seg))} />
+          )}
           <View style={e.entradas}>
             {usaCarga && (
               <View style={e.grupo}>
