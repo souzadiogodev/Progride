@@ -106,6 +106,9 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar }: 
           {sessao.nome} · Semana {semana}
         </Text>
         <IndicadorSync />
+        <View style={e.barra} accessibilityLabel={`${registradas.size} de ${totalPrescritas} séries`}>
+          <View style={[e.barraCheia, { width: `${totalPrescritas ? Math.min(100, (registradas.size / totalPrescritas) * 100) : 0}%` }]} />
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={[e.lista, { paddingBottom: 120 + insets.bottom }]} keyboardShouldPersistTaps="handled">
@@ -147,4 +150,6 @@ const e = StyleSheet.create({
   deload: { color: cores.texto, backgroundColor: '#1E293B', borderRadius: 12, padding: 12 },
   progresso: { color: cores.textoSuave, textAlign: 'center' },
   timer: { position: 'absolute', left: 16, right: 16 },
+  barra: { height: 6, borderRadius: 3, backgroundColor: cores.superficie, overflow: 'hidden', marginTop: 4 },
+  barraCheia: { height: 6, backgroundColor: cores.primaria },
 });

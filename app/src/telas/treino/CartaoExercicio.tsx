@@ -5,10 +5,10 @@ import type { Degraus } from '../../dominio/degraus';
 import type { SerieLocal } from '../../execucao/armazem';
 import { ultimaVez } from '../../execucao/dadosTreino';
 import type { PuloSerie, RegistroSerie } from '../../execucao/useSessaoExecucao';
-import { faixa, ROTULO_LIMITE } from '../../formato';
+import { faixa, formatarTempo, ROTULO_LIMITE } from '../../formato';
 import { cores } from '../../tema';
 import { AcoesExercicio } from './AcoesExercicio';
-import { LinhaSerie } from './LinhaSerie';
+import { CabecalhoSeries, LinhaSerie } from './LinhaSerie';
 
 type Props = {
   exercicio: ExercicioPrescrito;
@@ -60,22 +60,35 @@ export const CartaoExercicio = memo(function CartaoExercicio(p: Props) {
 
   if (series.length === 0) return null;
 
+  const feitas = series.filter((s) => registradas.has(s.id)).length;
+  const daVez = series.find((s) => !registradas.has(s.id))?.id;
+  const completo = feitas === series.length;
+
   return (
-    <View style={e.cartao}>
-      <Text style={e.posicao}>
-        {p.posicao}
-        {exercicio.grupoSuperset ? ` · superset ${exercicio.grupoSuperset}` : ''}
-      </Text>
+    <View style={[e.cartao, completo && e.cartaoCompleto]}>
+      <View style={e.topo}>
+        <Text style={e.posicao}>
+          EXERCÍCIO {p.posicao}
+          {exercicio.grupoSuperset ? `  ·  SUPERSET ${exercicio.grupoSuperset}` : ''}
+        </Text>
+        <Text style={[e.contador, completo && e.contadorCompleto]}>{completo ? '✓ ' : ''}{feitas}/{series.length} séries</Text>
+      </View>
       <Text style={e.nome}>{feito.nome}</Text>
       {substituto && <Text style={e.troca}>no lugar de {exercicio.nome}</Text>}
-      <Text style={e.info}>
-        {faixa(exercicio)} · {ROTULO_LIMITE[exercicio.limiteEsforco]}
-      </Text>
+
+      <View style={e.chips}>
+        {faixa(exercicio) ? <Text style={[e.chip, e.chipMeta]}>🎯 {faixa(exercicio)}</Text> : null}
+        {exercicio.descansoSeg ? <Text style={e.chip}>⏱ descanso {formatarTempo(exercicio.descansoSeg)}</Text> : null}
+        <Text style={[e.chip, exercicio.limiteEsforco === 'parar_no_apertado' && e.chipAlerta]}>{ROTULO_LIMITE[exercicio.limiteEsforco]}</Text>
+      </View>
+
       {/* RN-030: restrição ativa no grupo muscular */}
       {exercicio.alertas.map((a) => (
         <Text key={a} style={e.alerta}>⚠ {a}</Text>
       ))}
-      {exercicio.observacao ? <Text style={e.obs}>“{exercicio.observacao}”</Text> : null}
+      {exercicio.observacao ? <Text style={e.obs}>💬 {exercicio.observacao}</Text> : null}
+
+      <CabecalhoSeries porTempo={feito.tipoMedida === 'tempo'} />
       {series.map((s) => (
         <LinhaSerie
           // Trocar o exercício recria a linha: carga inicial e degraus passam a ser do substituto.
@@ -88,6 +101,7 @@ export const CartaoExercicio = memo(function CartaoExercicio(p: Props) {
           registrada={registradas.get(s.id)}
           aoRegistrar={aoRegistrar}
           aoPular={p.aoPular}
+          daVez={s.id === daVez}
         />
       ))}
       <AcoesExercicio
@@ -102,11 +116,18 @@ export const CartaoExercicio = memo(function CartaoExercicio(p: Props) {
 });
 
 const e = StyleSheet.create({
-  cartao: { backgroundColor: '#14171D', borderColor: cores.borda, borderWidth: 1, borderRadius: 16, padding: 16, gap: 4 },
-  posicao: { color: cores.textoSuave, fontSize: 12 },
-  nome: { color: cores.texto, fontSize: 19, fontWeight: '700' },
+  cartao: { backgroundColor: '#14171D', borderColor: cores.borda, borderWidth: 1, borderRadius: 16, padding: 14, gap: 6 },
+  cartaoCompleto: { borderColor: '#1F5134' },
+  topo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  posicao: { color: cores.textoSuave, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
+  contador: { color: cores.textoSuave, fontSize: 12, fontWeight: '700' },
+  contadorCompleto: { color: cores.primaria },
+  nome: { color: cores.texto, fontSize: 20, fontWeight: '800' },
   troca: { color: cores.primaria, fontSize: 13 },
-  info: { color: cores.textoSuave, fontSize: 14, marginBottom: 4 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
+  chip: { color: cores.texto, backgroundColor: cores.superficie, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, fontSize: 13, overflow: 'hidden' },
+  chipMeta: { backgroundColor: '#163322', color: cores.primaria, fontWeight: '700' },
+  chipAlerta: { backgroundColor: '#3A2A0E', color: '#FBBF24', fontWeight: '700' },
   alerta: { color: '#FBBF24', fontSize: 13 },
-  obs: { color: cores.textoSuave, fontSize: 13, fontStyle: 'italic' },
+  obs: { color: cores.textoSuave, fontSize: 13 },
 });
