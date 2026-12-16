@@ -8,6 +8,7 @@ import { CadastroTela } from './src/telas/CadastroTela';
 import { HojeTela } from './src/telas/HojeTela';
 import { TreinoTela } from './src/telas/treino/TreinoTela';
 import { ResumoTela } from './src/telas/treino/ResumoTela';
+import { RevisaoProgressaoTela } from './src/telas/progressao/RevisaoProgressaoTela';
 import { MesocicloTela } from './src/telas/mesociclo/MesocicloTela';
 import { EditorMesocicloTela } from './src/telas/mesociclo/EditorMesocicloTela';
 import { DadosTreinoProvider } from './src/execucao/DadosTreinoContext';
@@ -21,6 +22,8 @@ export type RotasPrivadas = {
   Mesociclo: { id?: string } | undefined;
   /** mesocicloId = editar; copiarDe = novo a partir de outro; nenhum = novo vazio. */
   EditorMesociclo: { mesocicloId?: string; copiarDe?: string; numero?: number };
+  /** T09: sem parâmetros, a próxima semana a revisar (RN-049G). */
+  RevisaoProgressao: { mesocicloId?: string; semana?: number } | undefined;
 };
 
 const Publica = createNativeStackNavigator<RotasPublicas>();
@@ -50,6 +53,7 @@ function Rotas() {
         <Privada.Screen name="Resumo" component={ResumoTela} options={{ gestureEnabled: false }} />
         <Privada.Screen name="Mesociclo" component={MesocicloTela} />
         <Privada.Screen name="EditorMesociclo" component={EditorMesocicloTela} />
+        <Privada.Screen name="RevisaoProgressao" component={RevisaoProgressaoTela} />
       </Privada.Navigator>
     </DadosTreinoProvider>
   ) : (

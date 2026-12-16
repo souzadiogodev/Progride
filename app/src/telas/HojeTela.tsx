@@ -4,6 +4,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RotasPrivadas } from '../../App';
+import { pendenciaProgressao, type Pendencia } from '../api/progressao';
 import { useAuth } from '../auth/AuthContext';
 import { armazem, type SessaoLocal } from '../execucao/armazem';
 import { sessaoDoDia, sessoesFeitasNaSemana } from '../execucao/dadosTreino';
@@ -22,10 +23,13 @@ export function HojeTela({ navigation }: Props) {
   const { usuario, sair } = useAuth();
   const { dados, carregando, erro, recarregar } = useDadosTreino();
   const [emAndamento, setEmAndamento] = useState<SessaoLocal | null>(null);
+  const [pendencia, setPendencia] = useState<Pendencia | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       void armazem.sessaoEmAndamento().then(setEmAndamento);
+      // RN-049G: aviso de revisão ao virar a semana. Sem conexão, só não mostra (o treino segue offline).
+      pendenciaProgressao().then((p) => setPendencia(p ?? null), () => setPendencia(null));
     }, []),
   );
 
@@ -70,6 +74,23 @@ export function HojeTela({ navigation }: Props) {
         <Text style={e.faixa}>Servidor indisponível no momento — o treino de hoje continua funcionando. (pode estar desatualizado)</Text>
       )}
       {erro && !dados && <Text style={estilos.erro}>{erro} Puxe para tentar de novo.</Text>}
+
+      {pendencia && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('RevisaoProgressao', { mesocicloId: pendencia.mesocicloId, semana: pendencia.semanaDestino ?? undefined })}
+          style={e.revisao}
+        >
+          <Text style={e.revisaoTitulo}>
+            {pendencia.gerarProximoMes ? `🎉 Mês ${pendencia.numero} concluído` : `📈 Cargas da semana ${pendencia.semanaDestino} prontas`}
+          </Text>
+          <Text style={e.revisaoTexto}>
+            {pendencia.gerarProximoMes
+              ? `Toque para gerar o Mês ${pendencia.numero + 1} a partir do que você executou.`
+              : `${pendencia.pendentes} ${pendencia.pendentes === 1 ? 'exercício' : 'exercícios'} para revisar. Toque para ver o que sobe e o que mantém.`}
+          </Text>
+        </Pressable>
+      )}
 
       {continuar && (
         <View style={e.cartao}>
@@ -132,6 +153,9 @@ const e = StyleSheet.create({
   topo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   links: { flexDirection: 'row', gap: 4 },
   cartao: { backgroundColor: cores.superficie, borderRadius: 16, padding: 16, gap: 6 },
+  revisao: { backgroundColor: '#163322', borderColor: cores.primaria, borderWidth: 1, borderRadius: 16, padding: 16, gap: 4 },
+  revisaoTitulo: { color: cores.primaria, fontSize: 17, fontWeight: '800' },
+  revisaoTexto: { color: cores.texto, fontSize: 14 },
   rotulo: { color: cores.textoSuave, fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 },
   titulo: { color: cores.texto, fontSize: 20, fontWeight: '700' },
   faixa: { color: cores.texto, backgroundColor: '#1E293B', borderRadius: 12, padding: 12 },
