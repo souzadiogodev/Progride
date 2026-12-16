@@ -104,12 +104,12 @@ export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degra
   return (
     <View style={[e.linha, editando && e.linhaAberta, feita && !editando && e.linhaFeita]}>
       {/* Linha compacta: Série | Anterior | Meta (ou o que foi feito) */}
+      <View style={e.resumo}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Série ${prescrita.numero}`}
-        disabled={editando || !!registrada}
-        onPress={() => setAbertaManual(true)}
-        style={e.resumo}
+        accessibilityLabel={`Abrir série ${prescrita.numero}`}
+        onPress={() => (registrada ? setCorrigindo(true) : setAbertaManual(true))}
+        style={e.resumoToque}
       >
         <View style={[e.selo, feita && e.seloFeito, editando && e.seloDaVez]}>
           <Text style={[e.seloTexto, (feita || editando) && e.seloTextoEscuro]}>{feita && !editando ? '✓' : selo ?? prescrita.numero}</Text>
@@ -127,12 +127,13 @@ export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degra
         ) : (
           <Text style={[e.col, e.colMeta, e.meta]} numberOfLines={1}>{meta}</Text>
         )}
+      </Pressable>
         {!editando && registrada ? (
-          <Pressable accessibilityRole="button" onPress={() => setCorrigindo(true)} hitSlop={10}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Editar série ${prescrita.numero}`} onPress={() => setCorrigindo(true)} hitSlop={10} style={e.botaoEditar}>
             <Text style={e.link}>editar</Text>
           </Pressable>
         ) : null}
-      </Pressable>
+      </View>
 
       {ROTULO_TIPO[prescrita.tipo] && editando ? <Text style={e.tipo}>{ROTULO_TIPO[prescrita.tipo]}</Text> : null}
 
@@ -259,6 +260,8 @@ const e = StyleSheet.create({
   linhaAberta: { backgroundColor: cores.superficie, borderColor: cores.primaria, borderWidth: 1 },
   linhaFeita: { opacity: 0.9 },
   resumo: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 },
+  resumoToque: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 },
+  botaoEditar: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: cores.primaria },
   cabecalho: { paddingHorizontal: 8, minHeight: 20, marginTop: 6 },
   cabecalhoTexto: { color: cores.textoSuave, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
   selo: { width: 32, height: 32, borderRadius: 16, backgroundColor: cores.superficie, borderColor: cores.borda, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
