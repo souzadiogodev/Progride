@@ -34,7 +34,24 @@ ingress:
   - service: http_status:404
 ```
 
-Rodar: `cloudflared tunnel run progride` (ou `cloudflared service install` para subir com o Windows).
+Rodar manualmente: `cloudflared tunnel run progride`.
+
+### Serviço do Windows (sobe com o PC) — PowerShell como administrador
+
+O serviço roda como LocalSystem e não lê o `.cloudflared` do usuário:
+
+```powershell
+$dir = "C:\Windows\System32\config\systemprofile\.cloudflared"
+New-Item -ItemType Directory -Force $dir | Out-Null
+Copy-Item "$env:USERPROFILE\.cloudflared\<id>.json" $dir
+# criar $dir\config.yml igual ao de cima, com credentials-file apontando para $dir
+cloudflared service install
+$exe = '"C:\Program Files (x86)\cloudflared\cloudflared.exe"'
+Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\cloudflared" ImagePath "$exe --config `"$dir\config.yml`" --logfile `"$dir\servico.log`" tunnel run"
+Start-Service cloudflared
+```
+
+Sem o `ImagePath` explícito o serviço não inicia. Log em `$dir\servico.log`.
 
 Redirect Rule opcional no painel: `nsisistemas.com.br/progride*` → `https://progride.nsisistemas.com.br` (302).
 
