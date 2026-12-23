@@ -14,6 +14,10 @@ public static class Endpoints
     public static Guid UsuarioId(this ClaimsPrincipal user) =>
         Guid.Parse(user.FindFirstValue(JwtRegisteredClaimNames.Sub)!);
 
+    /// <summary>Sessão (refresh token) emitida junto com este acesso.</summary>
+    private static Guid? SessaoId(this ClaimsPrincipal user) =>
+        Guid.TryParse(user.FindFirstValue(JwtRegisteredClaimNames.Sid), out var id) ? id : null;
+
     /// <summary>Converte erros de validação do domínio em 400 com a mensagem em português.</summary>
     public static async Task<IResult> Validar<T>(Func<Task<T>> acao)
     {
@@ -30,6 +34,12 @@ public static class Endpoints
         catch (ErroValidacao e) { return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
     }
 
+    /// <summary>RN-003: sem o consentimento específico, a API não grava dado de saúde.</summary>
+    private static async Task<IResult> ComConsentimentoSaude(Guid usuarioId, ServicoPerfil perfil, CancellationToken ct, Func<Task<IResult>> acao) =>
+        await perfil.ConsentiuSaudeAsync(usuarioId, ct)
+            ? await acao()
+            : Results.Problem("Autorize o uso dos seus dados de saúde no Perfil para registrar isto.", statusCode: StatusCodes.Status403Forbidden);
+
     /// <summary>M2: motor de progressão e revisão (T09, RN-043 a RN-049G).</summary>
     public static void MapProgressao(this IEndpointRouteBuilder app)
     {
@@ -42,8 +52,8 @@ public static class Endpoints
             ValidarOuNaoEncontrado(() => s.DecidirAsync(user.UsuarioId(), id, acao, ct)));
         g.MapPost("/mesociclos/{id:guid}/semanas/{semana:int}/aceitar-todas", (Guid id, int semana, ClaimsPrincipal user, ServicoProgressao s, CancellationToken ct) =>
             Validar(async () => new { aceitas = await s.AceitarTodasAsync(user.UsuarioId(), id, semana, ct) }));
-        g.MapPost("/mesociclos/{id:guid}/proximo-mes", (Guid id, ClaimsPrincipal user, ServicoProgressao s, CancellationToken ct) =>
-            ValidarOuNaoEncontrado(() => s.GerarProximoMesAsync(user.UsuarioId(), id, ct)));
+        g.MapPost("/mesociclos/{id:guid}/proximo-mes", (Guid id, bool? deload, ClaimsPrincipal user, ServicoProgressao s, CancellationToken ct) =>
+            ValidarOuNaoEncontrado(() => s.GerarProximoMesAsync(user.UsuarioId(), id, deload ?? false, ct)));
     }
 
     public static void MapIdentidade(this IEndpointRouteBuilder app)
@@ -54,31 +64,81 @@ public static class Endpoints
             catch (ErroAutenticacao e) { return Results.Problem(e.Message, statusCode: statusErro); }
         }
 
-        var auth = app.MapGroup("/auth");
-        auth.MapPost("/registrar", (RegistrarRequisicao req, ServicoAutenticacao s, CancellationToken ct) =>
-            Executar(() => s.RegistrarAsync(req, ct))).RequireRateLimiting("auth");
-        auth.MapPost("/login", (LoginRequisicao req, ServicoAutenticacao s, CancellationToken ct) =>
-            Executar(() => s.LoginAsync(req, ct))).RequireRateLimiting("auth");
+        var auth = app.MapGroup("/auth").AllowAnonymous();
+        auth.MapPost("/registrar", (RegistrarRequisicao req, ServicoAutenticacao s, IConfiguration config, CancellationToken ct) =>
+            config.GetValue("Cadastro:Aberto", true)
+                ? Executar(() => s.RegistrarAsync(req, ct))
+                : Task.FromResult(Results.Problem("O cadastro está fechado no momento.", statusCode: StatusCodes.Status403Forbidden)))
+            .RequireRateLimiting(Seguranca.PoliticaAuth);
+        auth.MapPost("/login", async (LoginRequisicao req, ServicoAutenticacao s, LimitadorPorConta limite, HttpContext http,
+            ILoggerFactory logs, CancellationToken ct) =>
+        {
+            var log = logs.CreateLogger("Progride.Login");
+            if (!limite.Permite(req.Email))
+            {
+                log.LogWarning("Login bloqueado por excesso de tentativas na conta. Origem {Origem}", Seguranca.Origem(http));
+                return Results.Problem("Muitas tentativas. Aguarde alguns minutos.", statusCode: StatusCodes.Status429TooManyRequests);
+            }
+            try { return Results.Ok(await s.LoginAsync(req, ct)); }
+            catch (ErroAutenticacao e)
+            {
+                log.LogWarning("Login recusado. Origem {Origem}", Seguranca.Origem(http)); // sem o e-mail: dado pessoal
+                return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
+        }).RequireRateLimiting(Seguranca.PoliticaAuth);
         auth.MapPost("/renovar", (RenovarRequisicao req, ServicoAutenticacao s, CancellationToken ct) =>
-            Executar(() => s.RenovarAsync(req, ct), StatusCodes.Status401Unauthorized));
+            Executar(() => s.RenovarAsync(req, ct), StatusCodes.Status401Unauthorized)).RequireRateLimiting(Seguranca.PoliticaSessao);
         auth.MapPost("/sair", async (SairRequisicao req, ServicoAutenticacao s, CancellationToken ct) =>
         {
             await s.SairAsync(req, ct);
             return Results.NoContent();
-        });
+        }).RequireRateLimiting(Seguranca.PoliticaSessao);
 
-        app.MapGet("/eu", async (ClaimsPrincipal user, ServicoAutenticacao s, CancellationToken ct) =>
+        var eu = app.MapGroup("/eu").RequireAuthorization();
+        eu.MapGet("", (ClaimsPrincipal user, ServicoPerfil s, CancellationToken ct) =>
+            ValidarOuNaoEncontrado(() => s.ResumoAsync(user.UsuarioId(), ct)));
+        // RN-008: conta. O limite por conta segura quem tenta adivinhar a senha com uma sessão roubada.
+        eu.MapPut("/senha", (TrocarSenhaRequisicao req, ClaimsPrincipal user, ServicoAutenticacao s, LimitadorPorConta limite, CancellationToken ct) =>
+            limite.Permite($"senha:{user.UsuarioId()}")
+                ? Executar(() => s.TrocarSenhaAsync(user.UsuarioId(), user.SessaoId(), req, ct))
+                : Task.FromResult(Results.Problem("Muitas tentativas. Aguarde alguns minutos.", statusCode: StatusCodes.Status429TooManyRequests)))
+            .RequireRateLimiting(Seguranca.PoliticaAuth);
+        eu.MapGet("/sessoes", async (ClaimsPrincipal user, ServicoAutenticacao s, CancellationToken ct) =>
+            Results.Ok(await s.SessoesAsync(user.UsuarioId(), user.SessaoId(), ct)));
+        eu.MapPost("/sessoes/encerrar-outras", (ClaimsPrincipal user, ServicoAutenticacao s, CancellationToken ct) =>
+            Executar(() => s.EncerrarOutrasSessoesAsync(user.UsuarioId(), user.SessaoId(), ct)));
+        eu.MapGet("/dados", (ClaimsPrincipal user, ServicoPerfil s, CancellationToken ct) =>
+            ValidarOuNaoEncontrado(() => s.DadosAsync(user.UsuarioId(), ct)));
+        eu.MapPut("/dados", (DadosPessoaisDto dados, ClaimsPrincipal user, ServicoPerfil s, CancellationToken ct) =>
+            ValidarOuNaoEncontrado(() => s.AlterarDadosAsync(user.UsuarioId(), dados, ct)));
+        eu.MapPost("/onboarding", async (ClaimsPrincipal user, ServicoPerfil s, CancellationToken ct) =>
         {
-            var perfil = await s.ObterPerfilAsync(user.UsuarioId(), ct);
-            return perfil is null ? Results.NotFound() : Results.Ok(perfil);
-        }).RequireAuthorization();
+            await s.ConcluirOnboardingAsync(user.UsuarioId(), ct);
+            return Results.NoContent();
+        });
+        eu.MapPut("/consentimento-saude", async (ClaimsPrincipal user, ServicoPerfil s, CancellationToken ct) =>
+        {
+            await s.ConsentirSaudeAsync(user.UsuarioId(), ct);
+            return Results.NoContent();
+        });
+        eu.MapDelete("/consentimento-saude", async (ClaimsPrincipal user, ServicoPerfil s, CancellationToken ct) =>
+        {
+            await s.RevogarSaudeAsync(user.UsuarioId(), ct);
+            return Results.NoContent();
+        });
     }
 
     public static void MapCatalogo(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/catalogo").RequireAuthorization();
-        g.MapGet("/exercicios", async (string? busca, ClaimsPrincipal user, IConsultaCatalogo c, CancellationToken ct) =>
-            Results.Ok(await c.ListarAsync(busca, user.UsuarioId(), ct)));
+        g.MapGet("/exercicios", async (string? busca, bool? incluirEvitados, ClaimsPrincipal user, IConsultaCatalogo c,
+            IConsultaAcademia academia, CancellationToken ct) =>
+        {
+            var lista = await c.ListarAsync(busca, user.UsuarioId(), ct);
+            if (incluirEvitados == true) return Results.Ok(lista);
+            var evitados = await academia.ExerciciosEvitadosAsync(user.UsuarioId(), ct); // RN-014
+            return Results.Ok(lista.Where(e => !evitados.Contains(e.Id)));
+        });
         g.MapGet("/grupos-musculares", async (IConsultaCatalogo c, CancellationToken ct) =>
             Results.Ok(await c.GruposAsync(ct)));
     }
@@ -96,6 +156,7 @@ public static class Endpoints
         g.MapPut("/exercicios-evitados/{exercicioId:guid}", async (Guid exercicioId, MotivoDto? corpo, ClaimsPrincipal user,
             ServicoAcademia s, IConsultaCatalogo catalogo, CancellationToken ct) =>
         {
+            if (corpo?.Motivo?.Length > MotivoMax) return Results.Problem($"Motivo muito longo (máx. {MotivoMax}).", statusCode: StatusCodes.Status400BadRequest);
             if ((await catalogo.ObterAsync([exercicioId], ct)).Count == 0) return Results.NotFound();
             await s.EvitarAsync(user.UsuarioId(), exercicioId, corpo?.Motivo, ct);
             return Results.NoContent();
@@ -112,10 +173,19 @@ public static class Endpoints
         var g = app.MapGroup("/restricoes").RequireAuthorization();
         g.MapGet("/", async (ClaimsPrincipal user, ServicoRestricoes s, CancellationToken ct) =>
             Results.Ok(await s.ListarAsync(user.UsuarioId(), ct)));
-        g.MapPost("/", (NovaRestricao n, ClaimsPrincipal user, ServicoRestricoes s, CancellationToken ct) =>
-            Validar(() => s.CriarAsync(user.UsuarioId(), n, ct)));
+        g.MapPost("/", (NovaRestricao n, ClaimsPrincipal user, ServicoRestricoes s, ServicoPerfil perfil, IConsultaCatalogo catalogo, CancellationToken ct) =>
+            ComConsentimentoSaude(user.UsuarioId(), perfil, ct, async () =>
+                n.GrupoMuscularId is { } g && (await catalogo.GruposAsync(ct)).All(x => x.Id != g)
+                    ? Results.Problem("Grupo muscular não encontrado.", statusCode: StatusCodes.Status400BadRequest)
+                    : await Validar(() => s.CriarAsync(user.UsuarioId(), n, ct))));
         g.MapPost("/{id:guid}/resolver", async (Guid id, ClaimsPrincipal user, ServicoRestricoes s, CancellationToken ct) =>
             await s.ResolverAsync(user.UsuarioId(), id, ct) is { } r ? Results.Ok(r) : Results.NotFound());
+
+        var a = app.MapGroup("/avaliacoes").RequireAuthorization();
+        a.MapGet("/", async (ClaimsPrincipal user, ServicoAvaliacoes s, CancellationToken ct) =>
+            Results.Ok(await s.ListarAsync(user.UsuarioId(), ct)));
+        a.MapPost("/", (NovaAvaliacao n, ClaimsPrincipal user, ServicoAvaliacoes s, ServicoPerfil perfil, CancellationToken ct) =>
+            ComConsentimentoSaude(user.UsuarioId(), perfil, ct, () => Validar(() => s.CriarAsync(user.UsuarioId(), n, ct))));
     }
 
     public static void MapTreino(this IEndpointRouteBuilder app)
@@ -151,5 +221,6 @@ public static class Endpoints
             Results.Ok(await s.RecentesAsync(user.UsuarioId(), dias ?? 30, ct)));
     }
 
+    private const int MotivoMax = 200;
     public record MotivoDto(string? Motivo);
 }

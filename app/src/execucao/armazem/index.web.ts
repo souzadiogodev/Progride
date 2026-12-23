@@ -3,127 +3,145 @@ import type { ArmazemExecucao, ContagemFila, DorLocal, SerieLocal, SessaoLocal, 
 
 export * from './tipos';
 
-// Web/PWA (ADR-010): localStorage. O volume é pequeno (séries sincronizadas são podadas),
-// então manter as tabelas em memória e persistir a cada gravação é suficiente.
-const CHAVE_SESSOES = 'progride.execucao.sessoes';
-const CHAVE_SERIES = 'progride.execucao.series';
-const CHAVE_DORES = 'progride.execucao.dores';
-const PREFIXO_CACHE = 'progride.cache.';
-const MAX_SINCRONIZADAS = 300;
+// Web/PWA (ADR-010): localStorage. O volume é pequeno (o que já foi enviado é podado).
+// Cada operação relê e regrava as tabelas de forma síncrona: com duas abas abertas, uma não apaga a fila da outra.
+const CHAVE_DONO = 'progride.execucao.dono';
+const MAX_SERIES_ENVIADAS = 300;
+const MAX_SESSOES_ENVIADAS = 100;
 
 const armazenamento = globalThis.localStorage;
 
-function ler<T>(chave: string): Map<string, T> {
-  const bruto = armazenamento?.getItem(chave);
+type Tabelas = { sessoes: Map<string, SessaoLocal>; series: Map<string, SerieLocal>; dores: Map<string, DorLocal> };
+
+/** Vazio para a primeira conta do navegador (chaves originais); as outras contas têm prefixo próprio. */
+let prefixoConta = '';
+
+const chave = (nome: string) => `${prefixoConta}progride.${nome}`;
+
+function lerTabela<T>(nome: string): Map<string, T> {
+  const bruto = armazenamento?.getItem(chave(nome));
   return new Map(bruto ? (JSON.parse(bruto) as [string, T][]) : []);
 }
 
-const sessoes = ler<SessaoLocal>(CHAVE_SESSOES);
-const series = ler<SerieLocal>(CHAVE_SERIES);
-const dores = ler<DorLocal>(CHAVE_DORES);
+const lerTabelas = (): Tabelas => ({
+  sessoes: lerTabela<SessaoLocal>('execucao.sessoes'),
+  series: lerTabela<SerieLocal>('execucao.series'),
+  dores: lerTabela<DorLocal>('execucao.dores'),
+});
 
-/** Remove as séries sincronizadas mais antigas para não crescer sem limite. */
-function podar() {
-  const sincronizadas = [...series.values()].filter((s) => s.syncStatus === 'sincronizada');
-  if (sincronizadas.length <= MAX_SINCRONIZADAS) return;
-  for (const [id, d] of dores) if (d.syncStatus === 'sincronizada') dores.delete(id); // já estão no servidor
-  sincronizadas
-    .sort((a, b) => a.registradaEm.localeCompare(b.registradaEm))
-    .slice(0, sincronizadas.length - MAX_SINCRONIZADAS)
-    .forEach((s) => series.delete(s.id));
+/** Remove o que já está no servidor e é mais antigo, para não crescer sem limite. */
+function podar({ sessoes, series, dores }: Tabelas) {
+  const enviadas = [...series.values()].filter((s) => s.syncStatus === 'sincronizada').sort(porData);
+  enviadas.slice(0, Math.max(0, enviadas.length - MAX_SERIES_ENVIADAS)).forEach((s) => series.delete(s.id));
+  const encerradas = [...sessoes.values()].filter((s) => s.syncStatus === 'sincronizada' && s.status !== 'em_andamento').sort(porData);
+  encerradas.slice(0, Math.max(0, encerradas.length - MAX_SESSOES_ENVIADAS)).forEach((s) => sessoes.delete(s.id));
+  for (const [id, d] of dores) if (d.syncStatus === 'sincronizada') dores.delete(id);
 }
 
-function persistir() {
-  podar();
-  armazenamento?.setItem(CHAVE_SESSOES, JSON.stringify([...sessoes]));
-  armazenamento?.setItem(CHAVE_SERIES, JSON.stringify([...series]));
-  armazenamento?.setItem(CHAVE_DORES, JSON.stringify([...dores]));
+function alterar(mudanca: (t: Tabelas) => void) {
+  const t = lerTabelas();
+  mudanca(t);
+  podar(t);
+  armazenamento?.setItem(chave('execucao.sessoes'), JSON.stringify([...t.sessoes]));
+  armazenamento?.setItem(chave('execucao.series'), JSON.stringify([...t.series]));
+  armazenamento?.setItem(chave('execucao.dores'), JSON.stringify([...t.dores]));
 }
 
 const porData = <T extends { registradaEm?: string; iniciadaEm?: string }>(a: T, b: T) =>
   (a.registradaEm ?? a.iniciadaEm ?? '').localeCompare(b.registradaEm ?? b.iniciadaEm ?? '');
 
+/** Troca o status dos registros que passam no filtro, nas três tabelas da fila. */
+function trocarStatus(t: Tabelas, de: StatusSync, para: StatusSync, ids?: Set<string>, erroMensagem: string | null = null, tentativa = 0) {
+  const vale = (x: { id: string; syncStatus: StatusSync }) => x.syncStatus === de && (!ids || ids.has(x.id));
+  for (const s of t.sessoes.values()) if (vale(s)) t.sessoes.set(s.id, { ...s, syncStatus: para, tentativas: s.tentativas + tentativa });
+  for (const s of t.series.values()) if (vale(s)) t.series.set(s.id, { ...s, syncStatus: para, tentativas: s.tentativas + tentativa, erroMensagem });
+  for (const d of t.dores.values()) if (vale(d)) t.dores.set(d.id, { ...d, syncStatus: para, tentativas: d.tentativas + tentativa });
+}
+
 export const armazem: ArmazemExecucao = {
+  async abrirPara(usuarioId) {
+    const dono = armazenamento?.getItem(CHAVE_DONO);
+    if (!dono) armazenamento?.setItem(CHAVE_DONO, usuarioId);
+    prefixoConta = !dono || dono === usuarioId ? '' : `${usuarioId}.`;
+  },
+
   async salvarSessao(s: SessaoExecutada) {
-    sessoes.set(s.id, { ...s, syncStatus: 'pendente', tentativas: 0 });
-    persistir();
+    alterar((t) => t.sessoes.set(s.id, { ...s, syncStatus: 'pendente', tentativas: 0 }));
   },
 
   // Append-only: nunca sobrescreve (RN-038).
   async salvarSerie(s: SerieExecutada) {
-    if (series.has(s.id)) return;
-    series.set(s.id, { ...s, syncStatus: 'pendente', tentativas: 0, erroMensagem: null });
-    persistir();
+    alterar((t) => {
+      if (!t.series.has(s.id)) t.series.set(s.id, { ...s, syncStatus: 'pendente', tentativas: 0, erroMensagem: null });
+    });
   },
 
   async salvarDor(d: OcorrenciaDor) {
-    if (dores.has(d.id)) return;
-    dores.set(d.id, { ...d, syncStatus: 'pendente', tentativas: 0 });
-    persistir();
+    alterar((t) => {
+      if (!t.dores.has(d.id)) t.dores.set(d.id, { ...d, syncStatus: 'pendente', tentativas: 0 });
+    });
   },
 
   async sessao(id) {
-    return sessoes.get(id) ?? null;
+    return lerTabelas().sessoes.get(id) ?? null;
   },
 
-  async sessaoEmAndamento() {
-    return [...sessoes.values()].filter((s) => s.status === 'em_andamento').sort(porData).pop() ?? null;
+  async sessaoEmAndamento(filtro) {
+    const { sessoes, series } = lerTabelas();
+    const comSerie = new Set([...series.values()].map((s) => s.sessaoExecutadaId));
+    return [...sessoes.values()]
+      .filter((s) => s.status === 'em_andamento' && comSerie.has(s.id))
+      .filter((s) => !filtro || (s.sessaoId === filtro.sessaoId && s.semanaNumero === filtro.semana))
+      .sort(porData).pop() ?? null;
+  },
+
+  async sessoesEncerradas() {
+    return [...lerTabelas().sessoes.values()].filter((s) => s.status !== 'em_andamento');
   },
 
   async seriesDaSessao(id) {
-    return [...series.values()].filter((s) => s.sessaoExecutadaId === id).sort(porData);
+    return [...lerTabelas().series.values()].filter((s) => s.sessaoExecutadaId === id).sort(porData);
   },
 
   async pendentes(limite) {
+    const { sessoes, series, dores } = lerTabelas();
     const ss = [...sessoes.values()].filter((s) => s.syncStatus === 'pendente').sort(porData).slice(0, limite);
     const sr = [...series.values()].filter((s) => s.syncStatus === 'pendente').sort(porData).slice(0, Math.max(limite - ss.length, 0));
     const dr = [...dores.values()].filter((d) => d.syncStatus === 'pendente').sort(porData).slice(0, Math.max(limite - ss.length - sr.length, 0));
     return { sessoes: ss, series: sr, dores: dr };
   },
 
-  async marcar(ids, status: StatusSync, erroMensagem = null) {
-    const incremento = status === 'pendente' || status === 'erro' ? 1 : 0;
-    for (const id of ids) {
-      const s = sessoes.get(id);
-      if (s) sessoes.set(id, { ...s, syncStatus: status, tentativas: s.tentativas + incremento });
-      const r = series.get(id);
-      if (r) series.set(id, { ...r, syncStatus: status, tentativas: r.tentativas + incremento, erroMensagem });
-      const d = dores.get(id);
-      if (d) dores.set(id, { ...d, syncStatus: status, tentativas: d.tentativas + incremento });
-    }
-    persistir();
+  async marcarEnviando(ids) {
+    alterar((t) => trocarStatus(t, 'pendente', 'enviando', new Set(ids)));
+  },
+
+  async concluirEnvio(ids, status, erroMensagem = null) {
+    alterar((t) => trocarStatus(t, 'enviando', status, new Set(ids), erroMensagem, status === 'sincronizada' ? 0 : 1));
   },
 
   async recuperarEnviando() {
-    for (const [id, s] of sessoes) if (s.syncStatus === 'enviando') sessoes.set(id, { ...s, syncStatus: 'pendente' });
-    for (const [id, s] of series) if (s.syncStatus === 'enviando') series.set(id, { ...s, syncStatus: 'pendente' });
-    for (const [id, d] of dores) if (d.syncStatus === 'enviando') dores.set(id, { ...d, syncStatus: 'pendente' });
-    persistir();
+    alterar((t) => trocarStatus(t, 'enviando', 'pendente'));
   },
 
   async reenfileirarErros() {
-    for (const [id, s] of sessoes) if (s.syncStatus === 'erro') sessoes.set(id, { ...s, syncStatus: 'pendente' });
-    for (const [id, s] of series) if (s.syncStatus === 'erro') series.set(id, { ...s, syncStatus: 'pendente', erroMensagem: null });
-    for (const [id, d] of dores) if (d.syncStatus === 'erro') dores.set(id, { ...d, syncStatus: 'pendente' });
-    persistir();
+    alterar((t) => trocarStatus(t, 'erro', 'pendente'));
   },
 
   async contagem(): Promise<ContagemFila> {
-    let aguardando = 0;
-    let erro = 0;
-    for (const s of series.values()) {
-      if (s.syncStatus === 'pendente' || s.syncStatus === 'enviando') aguardando++;
-      else if (s.syncStatus === 'erro') erro++;
-    }
-    return { aguardando, erro };
+    const { sessoes, series, dores } = lerTabelas();
+    const status = [...sessoes.values(), ...series.values(), ...dores.values()].map((x) => x.syncStatus);
+    return {
+      aguardando: status.filter((s) => s === 'pendente' || s === 'enviando').length,
+      erro: status.filter((s) => s === 'erro').length,
+    };
   },
 
-  async lerCache<T>(chave: string) {
-    const bruto = armazenamento?.getItem(PREFIXO_CACHE + chave);
+  async lerCache<T>(nome: string) {
+    const bruto = armazenamento?.getItem(chave(`cache.${nome}`));
     return bruto ? (JSON.parse(bruto) as T) : null;
   },
 
-  async gravarCache(chave, valor) {
-    armazenamento?.setItem(PREFIXO_CACHE + chave, JSON.stringify(valor));
+  async gravarCache(nome, valor) {
+    armazenamento?.setItem(chave(`cache.${nome}`), JSON.stringify(valor));
   },
 };

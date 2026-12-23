@@ -34,6 +34,7 @@ export function DadosTreinoProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     sincronizador.iniciar();
     void recarregar();
+    return () => sincronizador.parar();
   }, [recarregar]);
 
   const degraus = useMemo(() => degrausPorEquipamento(dados?.incrementos ?? []), [dados?.incrementos]);

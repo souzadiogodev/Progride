@@ -22,6 +22,9 @@ web-build/
 *.key
 *.mobileprovision
 
+# Cópias do banco (dados pessoais)
+backups/
+
 # Ambiente / segredos
 .env
 .env.*

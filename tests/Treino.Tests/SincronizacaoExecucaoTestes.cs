@@ -188,9 +188,27 @@ public class SincronizacaoExecucaoTestes(PostgresFixture pg) : IClassFixture<Pos
         await EnviarAsync(c.ClienteId, new LoteExecucao([sessao], [original]));
 
         _relogio.Agora = original.RegistradaEm.AddHours(25);
-        var r = await EnviarAsync(c.ClienteId, new LoteExecucao(null, [NovaSerie(c, sessao, reps: 8, corrige: original.Id)]));
+        var r = await EnviarAsync(c.ClienteId, new LoteExecucao(null, [NovaSerie(c, sessao, reps: 8, corrige: original.Id) with { RegistradaEm = _relogio.Agora }]));
 
         Assert.Equal(CodigosRejeicao.PrazoExpirado, Assert.Single(r.Rejeitadas).Codigo);
+    }
+
+    [Fact] // RN-038 + RN-039A: o prazo conta da hora em que a correção foi feita, não da entrega
+    public async Task Correcao_feita_no_prazo_e_entregue_depois_e_aceita()
+    {
+        var c = await NovoClienteComMesocicloAsync();
+        var sessao = NovaSessao(c);
+        var original = NovaSerie(c, sessao, carga: 62m);
+        var correcao = NovaSerie(c, sessao, carga: 26m, corrige: original.Id) with { RegistradaEm = original.RegistradaEm.AddMinutes(1) };
+
+        _relogio.Agora = original.RegistradaEm.AddHours(30);
+        var lote = new LoteExecucao([sessao], [original, correcao]);
+        Assert.Empty((await EnviarAsync(c.ClienteId, lote)).Rejeitadas);
+        Assert.Empty((await EnviarAsync(c.ClienteId, lote)).Rejeitadas); // reenvio continua idempotente
+
+        await using var db = pg.NovoContexto();
+        var recentes = await Servico(db).RecentesAsync(c.ClienteId, 30, default);
+        Assert.Equal(26m, Assert.Single(Assert.Single(recentes).Series).CargaKg);
     }
 
     [Fact] // Segurança: ids de outro usuário

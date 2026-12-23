@@ -123,6 +123,25 @@ public class MotorProgressaoTestes
     }
 
     [Fact]
+    public void RN046_sessao_anterior_que_subiu_por_conta_propria_nao_conta()
+    {
+        // semana 1: prescrito 24, fez 26 × 6; semana 2: prescrito 26, fez 26 × 6 → ainda mantém
+        var anterior = Feita(1, 26, 6, 6) with { Prescritas = Plano(24, 24) };
+        var s = MotorProgressao.Calcular(Entrada(Plano(26, 26), [Feita(2, 26, 6, 6), anterior]), Barra);
+        Assert.Equal(Regras.Mantem, s.Regra);
+        Assert.Equal([26m, 26m], s.Depois);
+    }
+
+    [Fact]
+    public void RN043B_sem_maximo_o_alvo_e_o_minimo()
+    {
+        var e = Entrada(Plano(24, 24), [Feita(2, 24, 8, 8)]);
+        var s = MotorProgressao.Calcular(e with { Exercicio = e.Exercicio with { RepsMax = null } }, Barra);
+        Assert.Equal([26m, 26m], s.Depois);
+        Assert.Contains("(faixa 8)", s.Motivo);
+    }
+
+    [Fact]
     public void RN046A_uma_rep_abaixo_do_minimo_so_mantem()
     {
         var s = MotorProgressao.Calcular(Entrada(Plano(24, 24), [Feita(2, 24, 7, 7), Feita(1, 24, 7, 7)]), Barra);

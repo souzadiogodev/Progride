@@ -4,7 +4,7 @@ import { cores } from '../../tema';
 import { useEstadoSync } from '../../execucao/useEstadoSync';
 import { sincronizador } from '../../execucao/sincronizador';
 
-const plural = (n: number) => (n === 1 ? '1 série' : `${n} séries`);
+const plural = (n: number) => (n === 1 ? '1 registro' : `${n} registros`);
 
 /** RN-039D: ✓ tudo salvo / ⏳ N aguardando / ⚠ erro (textos de docs/05, estados padrão). */
 export const IndicadorSync = memo(function IndicadorSync() {

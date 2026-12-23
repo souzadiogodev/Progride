@@ -4,7 +4,7 @@ import type { ExercicioPrescrito, SerieExecutada, SeriePrescrita, Sensacao } fro
 import type { Degraus } from '../../dominio/degraus';
 import type { SerieLocal } from '../../execucao/armazem';
 import type { PuloSerie, RegistroSerie } from '../../execucao/useSessaoExecucao';
-import { faixa, formatarNumero, lerNumero, ROTULO_SENSACAO, ROTULO_SENSACAO_CURTO } from '../../formato';
+import { faixa, formatarNumero, lerNumero, numeroParaCampo, ROTULO_SENSACAO, ROTULO_SENSACAO_CURTO } from '../../formato';
 import { cores } from '../../tema';
 import { Cronometro } from './Cronometro';
 
@@ -50,11 +50,12 @@ function indicadorAlvo(exercicio: ExercicioPrescrito, prescrita: SeriePrescrita,
 
 export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degraus, ultima, registrada, cargaInicial, aoRegistrar, aoPular, daVez }: Props) {
   const porTempo = exercicio.tipoMedida === 'tempo';
-  const usaCarga = !porTempo && prescrita.intensidadeTipo === 'carga';
+  // Decide pelo exercício feito, não pela prescrição: sem meta de carga, o peso real ainda precisa ser registrado (RN-035).
+  const usaCarga = exercicio.tipoMedida === 'carga_reps' && exercicio.tipoEquipamento !== 'peso_corporal';
   // RN-035: carga e reps já vêm com o alvo (ou com a última vez, se não houver alvo)
   const [carga, setCarga] = useState(() => {
     const inicial = cargaInicial !== undefined ? cargaInicial ?? ultima?.cargaKg : prescrita.cargaKg ?? ultima?.cargaKg;
-    return inicial != null ? formatarNumero(inicial) : '';
+    return inicial != null ? numeroParaCampo(inicial) : '';
   });
   const [quantidade, setQuantidade] = useState(() => {
     const alvo = porTempo ? exercicio.tempoMaxSeg ?? exercicio.tempoMinSeg : exercicio.repsMax ?? exercicio.repsMin;
@@ -69,9 +70,19 @@ export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degra
 
   const editando = corrigindo || (!registrada && (daVez || abertaManual));
 
+  /** A correção parte do que foi registrado, não da meta. */
+  const corrigir = () => {
+    if (registrada?.status === 'realizada') {
+      setCarga(registrada.cargaKg != null ? numeroParaCampo(registrada.cargaKg) : '');
+      setQuantidade(String((porTempo ? registrada.tempoSeg : registrada.reps) ?? ''));
+    }
+    setErro(null);
+    setCorrigindo(true);
+  };
+
   const passoCarga = (direcao: 1 | -1) => {
     const atual = lerNumero(carga) ?? 0;
-    setCarga(formatarNumero(direcao === 1 ? degraus.acima(atual) : degraus.abaixo(atual))); // RN-035B
+    setCarga(numeroParaCampo(direcao === 1 ? degraus.acima(atual) : degraus.abaixo(atual))); // RN-035B
   };
   const passoQtd = (direcao: 1 | -1) => {
     const atual = lerNumero(quantidade) ?? 0;
@@ -82,6 +93,7 @@ export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degra
     const qtd = lerNumero(quantidade);
     const kg = usaCarga ? lerNumero(carga) : null;
     if (qtd == null || qtd < 0 || !Number.isInteger(qtd)) return setErro(porTempo ? 'Informe o tempo em segundos.' : 'Informe as repetições.');
+    if (usaCarga && kg == null) return setErro('Informe o peso.');
     if (kg != null && (kg < 0 || kg > 9999)) return setErro('Peso inválido.');
     setErro(null);
     setCorrigindo(false);
@@ -108,7 +120,7 @@ export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degra
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Abrir série ${prescrita.numero}`}
-        onPress={() => (registrada ? setCorrigindo(true) : setAbertaManual(true))}
+        onPress={() => (registrada ? corrigir() : setAbertaManual(true))}
         style={e.resumoToque}
       >
         <View style={[e.selo, feita && e.seloFeito, editando && e.seloDaVez]}>
@@ -129,7 +141,7 @@ export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degra
         )}
       </Pressable>
         {!editando && registrada ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={`Editar série ${prescrita.numero}`} onPress={() => setCorrigindo(true)} hitSlop={10} style={e.botaoEditar}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Editar série ${prescrita.numero}`} onPress={corrigir} hitSlop={10} style={e.botaoEditar}>
             <Text style={e.link}>editar</Text>
           </Pressable>
         ) : null}
@@ -140,7 +152,7 @@ export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degra
       {editando && (
         <View style={e.editor}>
           {porTempo && (
-            <Cronometro alvoMinSeg={exercicio.tempoMinSeg} alvoMaxSeg={exercicio.tempoMaxSeg} aoParar={(seg) => setQuantidade(String(seg))} />
+            <Cronometro alvoMinSeg={exercicio.tempoMinSeg} alvoMaxSeg={exercicio.tempoMaxSeg} aoContar={(seg) => setQuantidade(String(seg))} />
           )}
           <View style={e.entradas}>
             {usaCarga && (

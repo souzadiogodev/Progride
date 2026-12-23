@@ -68,13 +68,13 @@ export function RevisaoProgressaoTela({ route, navigation }: Props) {
     }
   };
 
-  const gerar = async () => {
+  const gerar = async (comecarComDeload: boolean) => {
     if (!revisao) return;
     setOcupado(true);
     try {
-      const novo = await gerarProximoMes(revisao.mesocicloId);
+      const novo = await gerarProximoMes(revisao.mesocicloId, comecarComDeload);
       // O mês novo nasce como rascunho: revisar no editor e ativar.
-      navigation.replace('EditorMesociclo', { mesocicloId: novo.mesocicloId });
+      navigation.replace('EditorMesociclo', { mesocicloId: novo.mesocicloId, avisos: novo.avisos });
     } catch (e) {
       setErro(mensagem(e));
       setOcupado(false);
@@ -89,7 +89,10 @@ export function RevisaoProgressaoTela({ route, navigation }: Props) {
           <Text style={estilos.subtitulo}>
             O Mês {revisao.numero} terminou. O próximo mês é montado a partir do que você executou na última semana.
           </Text>
-          <Botao titulo={`Gerar Mês ${revisao.numero + 1}`} onPress={gerar} carregando={ocupado} />
+          <Botao titulo={`Gerar Mês ${revisao.numero + 1}`} onPress={() => gerar(false)} carregando={ocupado} />
+          {/* RN-045 */}
+          <Botao titulo="Gerar começando com deload" onPress={() => gerar(true)} carregando={ocupado} />
+          <Text style={e.nota}>Com deload, a semana 1 usa cargas da penúltima semana normal e uma série a menos.</Text>
           <Text style={e.nota}>Ele abre como rascunho no editor para você conferir antes de ativar.</Text>
         </>
       ) : (

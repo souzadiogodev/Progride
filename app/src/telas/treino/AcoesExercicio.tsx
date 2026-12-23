@@ -1,6 +1,8 @@
 import { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Substituto } from '../../api/tipos';
+import { consentirSaude } from '../../api/perfil';
+import { useAuth } from '../../auth/AuthContext';
 import { cores } from '../../tema';
 
 type Painel = 'fechado' | 'troca' | 'dor' | 'dorRegistrada';
@@ -21,6 +23,19 @@ export const AcoesExercicio = memo(function AcoesExercicio(p: Props) {
   const [painel, setPainel] = useState<Painel>('fechado');
   const [descricao, setDescricao] = useState('');
   const [salvando, setSalvando] = useState(false);
+  const [erroConsentimento, setErroConsentimento] = useState<string | null>(null);
+  const { usuario, atualizarUsuario } = useAuth();
+
+  /** RN-003: dor é dado de saúde; a autorização é pedida na primeira vez. */
+  const autorizar = async () => {
+    setErroConsentimento(null);
+    try {
+      await consentirSaude();
+      atualizarUsuario({ consentiuSaude: true });
+    } catch {
+      setErroConsentimento('Não foi possível registrar a autorização. Verifique a internet e tente de novo.');
+    }
+  };
 
   const alternar = (alvo: Painel) => setPainel((atual) => (atual === alvo ? 'fechado' : alvo));
   const trocar = (s: Substituto | null) => {
@@ -69,7 +84,19 @@ export const AcoesExercicio = memo(function AcoesExercicio(p: Props) {
         </View>
       )}
 
-      {painel === 'dor' && (
+      {painel === 'dor' && usuario?.consentiuSaude !== true && (
+        <View style={e.painel}>
+          <Text style={e.botaoTexto}>
+            Dor é um dado de saúde. Você autoriza o app a guardar esse registro? Dá para retirar a autorização no Perfil.
+          </Text>
+          <Pressable accessibilityRole="button" style={[e.botao, { alignSelf: 'flex-start' }]} onPress={() => void autorizar()}>
+            <Text style={e.botaoTexto}>Autorizar</Text>
+          </Pressable>
+          {erroConsentimento && <Text style={e.botaoTexto}>{erroConsentimento}</Text>}
+        </View>
+      )}
+
+      {painel === 'dor' && usuario?.consentiuSaude === true && (
         <View style={e.painel}>
           <TextInput
             accessibilityLabel="Descreva a dor"

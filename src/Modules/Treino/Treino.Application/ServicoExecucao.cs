@@ -63,6 +63,7 @@ public interface IRepositorioExecucao
 public class ServicoExecucao(IRepositorioExecucao repo, TimeProvider relogio)
 {
     public const int MaxItensLote = 500;
+    public const int MotivoMax = 200;
     private static readonly TimeSpan ToleranciaRelogio = TimeSpan.FromDays(1);
 
     /// <summary>
@@ -188,7 +189,8 @@ public class ServicoExecucao(IRepositorioExecucao repo, TimeProvider relogio)
                 var original = await repo.ObterSerieAsync(corrigida, ct);
                 if (original is null || original.SessaoExecutadaId != d.SessaoExecutadaId)
                     return Rejeitar(CodigosRejeicao.NaoEncontrada, "A série a corrigir não foi encontrada nesta sessão.");
-                if (agora - original.RegistradaEm > SerieExecutada.PrazoCorrecao)
+                // Vale a hora em que a correção foi feita no aparelho: offline, ela pode chegar bem depois (RN-039A).
+                if (d.RegistradaEm - original.RegistradaEm > SerieExecutada.PrazoCorrecao)
                     return Rejeitar(CodigosRejeicao.PrazoExpirado, "Séries só podem ser corrigidas até 24 h depois do registro.");
             }
 
@@ -258,6 +260,7 @@ public class ServicoExecucao(IRepositorioExecucao repo, TimeProvider relogio)
         if (d.NumeroSerie < 1 || d.NumeroSerie > 50) return "Número da série inválido.";
         if (d.RegistradaEm > agora + ToleranciaRelogio) return "Data de registro no futuro.";
         if (!StatusSerieExecutada.Todos.Contains(d.Status)) return $"Status de série inválido: '{d.Status}'.";
+        if (d.MotivoNaoRealizada?.Length > MotivoMax) return $"Motivo muito longo (máx. {MotivoMax}).";
         if (d.Status == StatusSerieExecutada.NaoRealizada) return null; // RN-040
 
         // RN-035: carga real, reps ou tempo, e sensação

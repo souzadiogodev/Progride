@@ -29,6 +29,7 @@ public static class DependencyInjection
         services.AddSingleton<IGeradorTokens, GeradorTokensJwt>();
         services.AddSingleton<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>();
         services.AddScoped<ServicoAutenticacao>();
+        services.AddScoped<ServicoPerfil>();
         return services;
     }
 }

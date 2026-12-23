@@ -12,7 +12,8 @@ internal sealed class MontadorPrescricao(
     IReadOnlyDictionary<Guid, ExercicioDto> exercicios,
     IReadOnlySet<Guid> evitados,
     IReadOnlyDictionary<string, Degraus> degraus,
-    int semanasTotal)
+    int semanasTotal,
+    IReadOnlyDictionary<Guid, Guid>? jaPrescritos = null)
 {
     public List<string> Avisos { get; } = [];
 
@@ -24,6 +25,28 @@ internal sealed class MontadorPrescricao(
         fase = (faseInformada ?? "").Trim().ToLowerInvariant();
         if (!Fases.Padrao.Contains(fase))
             throw new ErroValidacao($"Fase inválida: '{faseInformada}'. Use: {string.Join(", ", Fases.Padrao)}.");
+    }
+
+    // Limites de volume: bem acima de um treino real, para um pedido não encher o banco nem a memória.
+    public const int SessoesMax = 14;
+    public const int ExerciciosPorSessaoMax = 30;
+    public const int SeriesPorSemanaMax = 20;
+    public const int BriefingMax = 5000;
+    public const int MetasMax = 10_000;
+    public const int ObservacaoMax = 500;
+
+    /// <summary>Roda antes de qualquer consulta ou montagem.</summary>
+    public static void ValidarTamanho(IReadOnlyCollection<NovaSessao>? sessoes, string? briefing, string? metas)
+    {
+        if (briefing?.Length > BriefingMax) throw new ErroValidacao($"Briefing muito longo (máx. {BriefingMax}).");
+        if (metas?.Length > MetasMax) throw new ErroValidacao("Metas muito longas.");
+        if (sessoes is null) return;
+        if (sessoes.Count > SessoesMax) throw new ErroValidacao($"O mesociclo pode ter no máximo {SessoesMax} sessões.");
+        if (sessoes.Any(s => s.Observacao?.Length > ObservacaoMax)) throw new ErroValidacao($"Observação da sessão muito longa (máx. {ObservacaoMax}).");
+        if (sessoes.Any(s => s.Exercicios?.Count > ExerciciosPorSessaoMax))
+            throw new ErroValidacao($"Cada sessão pode ter no máximo {ExerciciosPorSessaoMax} exercícios.");
+        if (sessoes.SelectMany(s => s.Exercicios ?? []).Any(e => e.Series?.Count > SeriesPorSemanaMax * Mesociclo.SemanasMax || e.GrupoSuperset?.Length > 10))
+            throw new ErroValidacao("Exercício com séries demais ou superset inválido.");
     }
 
     public static IEnumerable<Guid> IdsReferenciados(IEnumerable<NovaSessao> sessoes) =>
@@ -38,6 +61,8 @@ internal sealed class MontadorPrescricao(
             throw new ErroValidacao("Semanas fora do intervalo ou repetidas.");
         if (semanas.Any(s => s.Tipo is not (TiposSemana.Normal or TiposSemana.Deload)))
             throw new ErroValidacao("Tipo de semana deve ser 'normal' ou 'deload'.");
+
+        if (semanas.Any(s => s.Observacao?.Length > ObservacaoMax)) throw new ErroValidacao($"Observação da semana muito longa (máx. {ObservacaoMax}).");
 
         var resultado = new List<Semana>(semanasTotal);
         for (var i = 1; i <= semanasTotal; i++)
@@ -85,7 +110,11 @@ internal sealed class MontadorPrescricao(
             throw new ErroValidacao($"Exercício {ne.ExercicioId} não existe no catálogo.");
         // RN-014: exercício evitado não pode ser prescrito
         if (evitados.Contains(ex.Id))
-            throw new ErroValidacao($"\"{ex.Nome}\" está na sua lista de exercícios evitados.");
+        {
+            var jaEstava = ne.Id is { } id && jaPrescritos?.GetValueOrDefault(id) == ex.Id;
+            if (!jaEstava) throw new ErroValidacao($"\"{ex.Nome}\" está na sua lista de exercícios evitados.");
+            Avisos.Add($"{ex.Nome}: está na sua lista de exercícios evitados, mas já fazia parte deste mesociclo.");
+        }
         if (ne.SubstitutoId is { } sub && !exercicios.ContainsKey(sub))
             throw new ErroValidacao($"Substituto de \"{ex.Nome}\" não existe no catálogo.");
 
@@ -116,6 +145,7 @@ internal sealed class MontadorPrescricao(
         {
             if (grupo.Key < 1 || grupo.Key > semanasTotal)
                 throw new ErroValidacao($"\"{ex.Nome}\" tem série na semana {grupo.Key}, fora do mesociclo.");
+            if (grupo.Count() > SeriesPorSemanaMax) throw new ErroValidacao($"\"{ex.Nome}\": no máximo {SeriesPorSemanaMax} séries por semana.");
             var numeros = grupo.Select(s => s.Numero).Order().ToList();
             if (!numeros.SequenceEqual(Enumerable.Range(1, numeros.Count)))
                 throw new ErroValidacao($"\"{ex.Nome}\", semana {grupo.Key}: séries devem ser numeradas de 1 a {numeros.Count}.");

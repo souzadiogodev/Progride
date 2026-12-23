@@ -37,6 +37,8 @@ export type SessaoRascunho = {
 };
 
 export type Rascunho = {
+  /** Versão lida do servidor, para não sobrescrever uma mudança feita em outro aparelho. */
+  versao: number | null;
   /** null = mesociclo novo. */
   mesocicloId: string | null;
   numero: number;
@@ -72,9 +74,9 @@ function semanasPadrao(total: number, existentes: Semana[] = []): Semana[] {
 // ---- Criação do rascunho ----
 
 /** T08 "vazio": Modelo Padrão de 4 semanas (RN-020). */
-export function rascunhoVazio(numero: number): Rascunho {
+export function rascunhoVazio(numero: number, objetivo?: string | null): Rascunho {
   return {
-    mesocicloId: null, numero, fase: 'hipertrofia', semanasTotal: 4, dataInicio: hojeIso(), briefing: '', metas: null,
+    mesocicloId: null, versao: null, numero, fase: objetivo ?? 'hipertrofia', semanasTotal: 4, dataInicio: hojeIso(), briefing: '', metas: null,
     semanas: semanasPadrao(4), sessoes: [], travada: 0,
   };
 }
@@ -87,6 +89,7 @@ export function rascunhoDe(m: Mesociclo, comoCopia?: { numero: number }): Rascun
   const manterIds = !comoCopia;
   return {
     mesocicloId: manterIds ? m.id : null,
+    versao: manterIds ? m.versao : null,
     numero: comoCopia?.numero ?? m.numero,
     fase: m.fase,
     semanasTotal: m.semanasTotal,
@@ -130,6 +133,7 @@ const paraSeries = (series: SerieRascunho[]): NovaSerie[] =>
 
 export function paraEdicao(r: Rascunho): EdicaoMesociclo {
   return {
+    versao: r.versao,
     fase: r.fase,
     semanasTotal: r.semanasTotal,
     dataInicio: r.dataInicio,
@@ -222,6 +226,10 @@ function novoExercicio(r: Rascunho, c: ExercicioCatalogo): ExercicioRascunho {
 
 /** RN-049A1: copia as séries da semana para as seguintes (só as editáveis), como rascunho. */
 function preencherSeguintes(r: Rascunho, semana: number): Rascunho {
+  const tipo = (w: number) => r.semanas.find((s) => s.numero === w)?.tipo;
+  // RN-045: a cópia de uma semana normal para um deload leva 1 série a menos.
+  const paraSemana = (series: SerieRascunho[], de?: string, para?: string) =>
+    para === 'deload' && de !== 'deload' && series.length > 1 ? series.filter((x) => x.numero !== series.length) : series;
   return {
     ...r,
     sessoes: r.sessoes.map((s) => ({
@@ -232,10 +240,36 @@ function preencherSeguintes(r: Rascunho, semana: number): Rascunho {
         const mantidas = e.series.filter((x) => x.semana <= semana || !editavel(r, x.semana));
         const copias = [];
         for (let w = semana + 1; w <= r.semanasTotal; w++)
-          if (editavel(r, w)) copias.push(...origem.map((x) => ({ ...x, semana: w })));
+          if (editavel(r, w)) copias.push(...paraSemana(origem, tipo(semana), tipo(w)).map((x) => ({ ...x, semana: w })));
         return { ...e, series: [...mantidas, ...copias] };
       }),
     })),
+  };
+}
+
+/**
+ * RN-022/RN-045: marcar deload tira a última série de cada exercício (as outras mantêm o número, que liga a série
+ * à carga de referência); desmarcar devolve a série, copiada da semana normal mais próxima.
+ */
+function alternarDeload(r: Rascunho, semana: number): Rascunho {
+  const viraDeload = r.semanas.find((s) => s.numero === semana)?.tipo !== 'deload';
+  const normais = r.semanas.filter((s) => s.tipo === 'normal' && s.numero !== semana).map((s) => s.numero)
+    .sort((a, b) => Math.abs(a - semana) - Math.abs(b - semana));
+  const ajustar = (e: ExercicioRascunho): ExercicioRascunho => {
+    const daSemana = e.series.filter((x) => x.semana === semana);
+    if (daSemana.length === 0) return e;
+    if (viraDeload) {
+      if (daSemana.length === 1) return e;
+      return { ...e, series: e.series.filter((x) => !(x.semana === semana && x.numero === daSemana.length)) };
+    }
+    const numero = daSemana.length + 1;
+    const modelo = normais.map((n) => e.series.find((x) => x.semana === n && x.numero === numero)).find((x) => x != null);
+    return modelo ? { ...e, series: [...e.series, { ...modelo, semana }] } : e;
+  };
+  return {
+    ...r,
+    semanas: r.semanas.map((s) => (s.numero === semana ? { ...s, tipo: viraDeload ? 'deload' : 'normal' } : s)),
+    sessoes: r.sessoes.map((s) => ({ ...s, exercicios: s.exercicios.map(ajustar) })),
   };
 }
 
@@ -254,7 +288,7 @@ export function reducer(r: Rascunho, a: Acao): Rascunho {
     }
     case 'alternarDeload': // RN-022
       if (!editavel(r, a.semana)) return r;
-      return { ...r, semanas: r.semanas.map((s) => (s.numero === a.semana ? { ...s, tipo: s.tipo === 'deload' ? 'normal' : 'deload' } : s)) };
+      return alternarDeload(r, a.semana);
     case 'adicionarSessao':
       return { ...r, sessoes: [...r.sessoes, { chave: novaChave(), id: null, nome: a.nome, diaSemanaSugerido: null, observacao: null, exercicios: [] }] };
     case 'sessao':

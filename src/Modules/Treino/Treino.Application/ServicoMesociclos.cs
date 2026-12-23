@@ -28,6 +28,7 @@ public class ServicoMesociclos(
     public async Task<MesocicloCriadoDto> CriarAsync(Guid clienteId, NovoMesociclo n, CancellationToken ct)
     {
         MontadorPrescricao.ValidarCabecalho(n.Fase, n.SemanasTotal, out var fase);
+        MontadorPrescricao.ValidarTamanho(n.Sessoes, n.Briefing, MetasJson(n.Metas));
         if (n.Numero < 1) throw new ErroValidacao("Número do mesociclo inválido.");
         if (await repo.NumeroExisteAsync(clienteId, n.Numero, ct))
             throw new ErroValidacao($"Já existe o mesociclo {n.Numero}.");
@@ -61,7 +62,10 @@ public class ServicoMesociclos(
     {
         var m = await repo.ObterAsync(clienteId, id, ct);
         if (m is null) return null;
+        if (e.Versao is { } versao && versao != m.Versao)
+            throw new ErroValidacao("O mesociclo mudou depois que você abriu o editor. Abra de novo para não perder as mudanças.");
         MontadorPrescricao.ValidarCabecalho(e.Fase, e.SemanasTotal, out var fase);
+        MontadorPrescricao.ValidarTamanho(e.Sessoes, e.Briefing, MetasJson(e.Metas));
 
         // Ids de sessões/exercícios que não são deste mesociclo viram novos (nunca "sequestram" outro registro).
         var sessoesIds = m.Sessoes.Select(s => s.Id).ToHashSet();
@@ -78,7 +82,9 @@ public class ServicoMesociclos(
             }).ToList(),
         }).ToList();
 
-        var montador = await MontadorAsync(clienteId, sessoes, e.SemanasTotal, ct);
+        // RN-014: evitado depois de prescrito não impede editar o resto do mesociclo (só não pode entrar de novo).
+        var jaPrescritos = m.Sessoes.SelectMany(s => s.Exercicios).ToDictionary(x => x.Id, x => x.ExercicioId);
+        var montador = await MontadorAsync(clienteId, sessoes, e.SemanasTotal, ct, jaPrescritos);
         var edicao = new EdicaoMesociclo(fase, e.SemanasTotal, e.DataInicio, e.Briefing?.Trim(), MetasJson(e.Metas),
             montador.MontarSemanas(m.Id, e.Semanas), montador.MontarSessoes(m.Id, sessoes));
 
@@ -87,12 +93,13 @@ public class ServicoMesociclos(
         return new MesocicloCriadoDto(Resumo(m), montador.Avisos);
     }
 
-    private async Task<MontadorPrescricao> MontadorAsync(Guid clienteId, IReadOnlyList<NovaSessao> sessoes, int semanasTotal, CancellationToken ct)
+    private async Task<MontadorPrescricao> MontadorAsync(Guid clienteId, IReadOnlyList<NovaSessao> sessoes, int semanasTotal, CancellationToken ct,
+        IReadOnlyDictionary<Guid, Guid>? jaPrescritos = null)
     {
         var exercicios = await catalogo.ObterAsync(MontadorPrescricao.IdsReferenciados(sessoes), ct);
         var evitados = await academia.ExerciciosEvitadosAsync(clienteId, ct);
         var degraus = await academia.DegrausAsync(clienteId, ct);
-        return new MontadorPrescricao(exercicios, evitados, degraus, semanasTotal);
+        return new MontadorPrescricao(exercicios, evitados, degraus, semanasTotal, jaPrescritos);
     }
 
     private static string? MetasJson(JsonElement? metas) =>

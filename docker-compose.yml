@@ -1,41 +1,62 @@
+# Endurecimento comum: sem ganho de privilégio, memória/processos limitados e log que não enche o disco.
+x-seguro: &seguro
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
 services:
   db:
+    <<: *seguro
     image: postgres:17
-    restart: unless-stopped
     environment:
       POSTGRES_DB: progride
-      POSTGRES_USER: progride
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-progride_dev}
+      POSTGRES_USER: progride   # administrador: só migração manual e backup. A API usa progride_api.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no arquivo .env}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?defina API_DB_PASSWORD no arquivo .env}
     ports:
       - "127.0.0.1:5432:5432"   # só localhost — nunca expor o banco
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./deploy/banco:/docker-entrypoint-initdb.d:ro
+    networks: [dados]
+    mem_limit: 1g
+    pids_limit: 200
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U progride -d progride"]
       interval: 5s
       retries: 10
 
   api:
+    <<: *seguro
     build:
       context: .
       dockerfile: src/Progride.Api/Dockerfile
-    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     environment:
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__Progride: Host=db;Database=progride;Username=progride;Password=${POSTGRES_PASSWORD:-progride_dev}
+      ConnectionStrings__Progride: Host=db;Database=progride;Username=progride_api;Password=${API_DB_PASSWORD:?defina API_DB_PASSWORD no arquivo .env}
       Jwt__Chave: ${JWT_CHAVE:?defina JWT_CHAVE no arquivo .env}
+      TZ: America/Sao_Paulo   # a semana do mesociclo vira à meia-noite daqui, não às 21h (UTC)
       AplicarMigrationsAoIniciar: "true"
+      Cadastro__Aberto: ${CADASTRO_ABERTO:-true}   # false = ninguém cria conta nova
       Cors__Origens__0: ${CORS_ORIGEM_WEB:-http://localhost:8081}
     ports:
       - "127.0.0.1:8080:8080"
+    networks: [dados, publica]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    pids_limit: 200
 
   # PWA + proxy da API (ADR-010). Gere o site antes: ver deploy/README.md
   web:
-    image: nginx:1.27-alpine
-    restart: unless-stopped
+    <<: *seguro
+    image: nginx:1.30-alpine
     depends_on:
       - api
     volumes:
@@ -43,6 +64,17 @@ services:
       - ./app/dist:/usr/share/nginx/html:ro
     ports:
       - "127.0.0.1:8090:80"   # só localhost — o túnel do Cloudflare aponta para cá
+    networks: [publica]   # não alcança o banco
+    read_only: true
+    tmpfs: [/var/cache/nginx, /run, /tmp]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]
+    mem_limit: 128m
+    pids_limit: 100
+
+networks:
+  dados:
+  publica:
 
 volumes:
   pgdata:

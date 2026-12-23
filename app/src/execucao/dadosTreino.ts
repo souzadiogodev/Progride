@@ -1,5 +1,5 @@
 import { buscarExecucoesRecentes, buscarMesocicloAtivo, buscarPerfilAcademia } from '../api/treino';
-import type { Incremento, Mesociclo, SerieExecutada, Sessao, SessaoComSeries } from '../api/tipos';
+import type { Incremento, Mesociclo, SerieExecutada, Sessao, SessaoComSeries, SessaoExecutada } from '../api/tipos';
 import { armazem } from './armazem';
 
 // RN-039E: o mesociclo ativo e o histórico recente ficam em cache para o treino funcionar sem internet.
@@ -32,16 +32,27 @@ export async function carregarDadosTreino(): Promise<DadosTreino> {
   }
 }
 
+/**
+ * Semana de hoje (1..total) pela data de início; null antes de começar ou depois de terminar.
+ * Calculada no aparelho: o valor do servidor envelhece com o app aberto ou sem conexão.
+ */
+export function semanaEm(m: Pick<Mesociclo, 'dataInicio' | 'semanasTotal'>, hoje: Date): number | null {
+  const [ano, mes, dia] = m.dataInicio.split('-').map(Number);
+  const dias = Math.round((Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()) - Date.UTC(ano, mes - 1, dia)) / 86_400_000);
+  const semana = Math.floor(dias / 7) + 1;
+  return dias >= 0 && semana <= m.semanasTotal ? semana : null;
+}
+
 /** Dia ISO: 1 = segunda … 7 = domingo (RN-023). */
 export const diaDaSemana = (d: Date) => ((d.getDay() + 6) % 7) + 1;
 
-/** Sessões da semana já concluídas ou encerradas parcialmente. */
-export function sessoesFeitasNaSemana(recentes: SessaoComSeries[], mesociclo: Mesociclo, semana: number): Set<string> {
+/** Sessões da semana já concluídas ou encerradas parcialmente, no servidor ou só neste aparelho. */
+export function sessoesFeitasNaSemana(recentes: SessaoComSeries[], locais: SessaoExecutada[], mesociclo: Mesociclo, semana: number): Set<string> {
   const ids = new Set(mesociclo.sessoes.map((s) => s.id));
   return new Set(
-    recentes
-      .filter((r) => r.sessao.semanaNumero === semana && ids.has(r.sessao.sessaoId) && r.sessao.status !== 'em_andamento')
-      .map((r) => r.sessao.sessaoId),
+    [...recentes.map((r) => r.sessao), ...locais]
+      .filter((s) => s.semanaNumero === semana && ids.has(s.sessaoId) && s.status !== 'em_andamento')
+      .map((s) => s.sessaoId),
   );
 }
 

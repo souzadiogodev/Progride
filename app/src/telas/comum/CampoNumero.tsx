@@ -1,7 +1,9 @@
 import { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { formatarNumero, lerNumero } from '../../formato';
+import { lerNumero, numeroParaCampo } from '../../formato';
 import { cores } from '../../tema';
+
+const paraTexto = (valor: number | null) => (valor == null ? '' : numeroParaCampo(valor));
 
 type Props = {
   rotulo: string;
@@ -12,17 +14,25 @@ type Props = {
   largura?: number;
 };
 
-/** Campo numérico com vírgula; só propaga ao sair do campo, para não re-renderizar o editor a cada tecla. */
+/** Campo numérico com vírgula. Propaga a cada tecla: um botão tocado com o teclado aberto não tira o foco do campo. */
 export const CampoNumero = memo(function CampoNumero({ rotulo, valor, aoMudar, decimal, editavel = true, largura = 72 }: Props) {
-  const [texto, setTexto] = useState(valor == null ? '' : formatarNumero(valor));
-  useEffect(() => setTexto(valor == null ? '' : formatarNumero(valor)), [valor]);
+  const [texto, setTexto] = useState(paraTexto(valor));
 
-  const confirmar = () => {
-    const n = lerNumero(texto);
-    const ajustado = n == null || n < 0 ? null : decimal ? Math.round(n * 100) / 100 : Math.round(n);
-    if (ajustado !== valor) aoMudar(ajustado);
-    else setTexto(valor == null ? '' : formatarNumero(valor));
+  const ler = (t: string) => {
+    const n = lerNumero(t);
+    return n == null || n < 0 ? null : decimal ? Math.round(n * 100) / 100 : Math.round(n);
   };
+
+  // Só reescreve quando o valor mudou por fora; senão apagaria a vírgula de quem está digitando "2,".
+  useEffect(() => setTexto((t) => (ler(t) === valor ? t : paraTexto(valor))), [valor]);
+
+  const mudar = (t: string) => {
+    setTexto(t);
+    const n = ler(t);
+    if (n !== valor) aoMudar(n);
+  };
+
+  const arrumar = () => setTexto(paraTexto(valor));
 
   return (
     <View style={e.grupo}>
@@ -32,9 +42,8 @@ export const CampoNumero = memo(function CampoNumero({ rotulo, valor, aoMudar, d
         style={[e.campo, { width: largura }, !editavel && e.travado]}
         value={texto}
         editable={editavel}
-        onChangeText={setTexto}
-        onBlur={confirmar}
-        onSubmitEditing={confirmar}
+        onChangeText={mudar}
+        onBlur={arrumar}
         keyboardType={decimal ? 'decimal-pad' : 'number-pad'}
         selectTextOnFocus
       />

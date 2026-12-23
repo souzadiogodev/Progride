@@ -11,6 +11,7 @@ public class AvaliacaoDbContext(DbContextOptions<AvaliacaoDbContext> options) : 
     public const string Schema = "avaliacao";
 
     public DbSet<Restricao> Restricoes => Set<Restricao>();
+    public DbSet<AvaliacaoFisica> Avaliacoes => Set<AvaliacaoFisica>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -19,6 +20,16 @@ public class AvaliacaoDbContext(DbContextOptions<AvaliacaoDbContext> options) : 
         {
             e.ToTable("restricao", t => t.HasCheckConstraint("ck_restricao_status", "status IN ('ativa','resolvida')"));
             e.HasIndex(x => new { x.UsuarioId, x.Status });
+        });
+        b.Entity<AvaliacaoFisica>(e =>
+        {
+            e.ToTable("avaliacao_fisica");
+            e.Property(x => x.PesoKg).HasPrecision(5, 2);
+            foreach (var medida in new[] { nameof(AvaliacaoFisica.CinturaCm), nameof(AvaliacaoFisica.BarrigaCm), nameof(AvaliacaoFisica.QuadrilCm),
+                         nameof(AvaliacaoFisica.PeitoralCm), nameof(AvaliacaoFisica.BracoCm), nameof(AvaliacaoFisica.PernaCm) })
+                e.Property<decimal?>(medida).HasPrecision(5, 2);
+            e.Property(x => x.Observacao).HasMaxLength(AvaliacaoFisica.ObservacaoMax);
+            e.HasIndex(x => new { x.UsuarioId, x.Data });
         });
     }
 }
@@ -36,6 +47,16 @@ internal class RepositorioRestricoes(AvaliacaoDbContext db) : IRepositorioRestri
     public Task SalvarAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }
 
+internal class RepositorioAvaliacoes(AvaliacaoDbContext db) : IRepositorioAvaliacoes
+{
+    public Task<List<AvaliacaoFisica>> RecentesAsync(Guid usuarioId, int limite, CancellationToken ct) =>
+        db.Avaliacoes.AsNoTracking().Where(a => a.UsuarioId == usuarioId)
+            .OrderByDescending(a => a.Data).ThenByDescending(a => a.CriadoEm).Take(limite).ToListAsync(ct);
+
+    public void Adicionar(AvaliacaoFisica a) => db.Avaliacoes.Add(a);
+    public Task SalvarAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+}
+
 public static class DependencyInjection
 {
     public static IServiceCollection AddModuloAvaliacao(this IServiceCollection services, IConfiguration config)
@@ -45,6 +66,8 @@ public static class DependencyInjection
             .UseSnakeCaseNamingConvention());
         services.AddScoped<IRepositorioRestricoes, RepositorioRestricoes>();
         services.AddScoped<ServicoRestricoes>();
+        services.AddScoped<IRepositorioAvaliacoes, RepositorioAvaliacoes>();
+        services.AddScoped<ServicoAvaliacoes>();
         services.AddScoped<IConsultaRestricoes>(sp => sp.GetRequiredService<ServicoRestricoes>());
         return services;
     }

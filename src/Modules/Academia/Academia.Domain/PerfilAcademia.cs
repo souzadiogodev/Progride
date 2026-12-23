@@ -26,6 +26,9 @@ public class PerfilAcademia
     public DateTimeOffset CriadoEm { get; private set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset AtualizadoEm { get; private set; } = DateTimeOffset.UtcNow;
 
+    public const decimal CargaMaxKg = 9999.99m;
+    public const int ValoresMax = 200;
+
     private PerfilAcademia() { }
 
     /// <summary>RN-010: perfil inicial com os incrementos padrão.</summary>
@@ -48,6 +51,9 @@ public class PerfilAcademia
     public void DefinirIncremento(string tipo, decimal incrementoKg, decimal cargaMinKg, decimal? cargaMaxKg, decimal[]? valoresEspecificos)
     {
         if (!TiposEquipamento.Todos.Contains(tipo)) throw new ArgumentException($"Tipo de equipamento inválido: {tipo}");
+        if (new[] { incrementoKg, cargaMinKg, cargaMaxKg ?? 0 }.Concat(valoresEspecificos ?? []).Any(v => v is < 0 or > CargaMaxKg || decimal.Round(v, 2) != v))
+            throw new ArgumentException("Peso inválido: use valores de 0 a 9999,99 com até 2 casas.");
+        if (valoresEspecificos?.Length > ValoresMax) throw new ArgumentException($"Informe no máximo {ValoresMax} pesos.");
         _ = new Degraus(incrementoKg, cargaMinKg, cargaMaxKg, valoresEspecificos); // valida
         var atual = IncrementoDe(tipo);
         if (atual is null) Incrementos.Add(new IncrementoEquipamento(Id, tipo, incrementoKg, cargaMinKg, cargaMaxKg, valoresEspecificos));

@@ -52,5 +52,5 @@ export const decidir = (id: string, acao: AcaoDecisao, cargas?: (number | null)[
 export const aceitarTodas = (mesocicloId: string, semana: number) =>
   api<{ aceitas: number }>(`/progressao/mesociclos/${encodeURIComponent(mesocicloId)}/semanas/${semana}/aceitar-todas`, { method: 'POST' });
 
-export const gerarProximoMes = (mesocicloId: string) =>
-  api<ProximoMes>(`/progressao/mesociclos/${encodeURIComponent(mesocicloId)}/proximo-mes`, { method: 'POST' });
+export const gerarProximoMes = (mesocicloId: string, comecarComDeload: boolean) =>
+  api<ProximoMes>(`/progressao/mesociclos/${encodeURIComponent(mesocicloId)}/proximo-mes?deload=${comecarComDeload}`, { method: 'POST' });

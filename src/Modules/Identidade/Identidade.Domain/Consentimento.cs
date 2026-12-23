@@ -30,4 +30,10 @@ public class Consentimento
         VersaoDocumento = versaoDocumento;
         AceitoEm = aceitoEm;
     }
+
+    public void Revogar(DateTimeOffset agora)
+    {
+        RevogadoEm ??= agora;
+        AtualizadoEm = agora;
+    }
 }

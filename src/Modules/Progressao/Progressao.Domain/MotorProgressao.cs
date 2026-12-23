@@ -31,8 +31,8 @@ public sealed record SeriePlano(Guid Id, int Numero, string Tipo, decimal? Carga
 /// <summary>Série feita (efetiva, já com correções aplicadas — RN-038).</summary>
 public sealed record SerieFeita(int Numero, decimal? Carga, int? Reps, int? TempoSeg, string? Sensacao, bool Realizada);
 
-/// <summary>Uma sessão em que o exercício foi feito.</summary>
-public sealed record SessaoFeita(int Semana, DateTimeOffset Data, IReadOnlyList<SerieFeita> Series);
+/// <summary>Uma sessão em que o exercício foi feito. Prescritas = o plano da semana dela (RN-046).</summary>
+public sealed record SessaoFeita(int Semana, DateTimeOffset Data, IReadOnlyList<SerieFeita> Series, IReadOnlyList<SeriePlano>? Prescritas = null);
 
 public sealed record ExercicioMotor(
     int? RepsMin, int? RepsMax, int? TempoMinSeg, int? TempoMaxSeg,
@@ -173,12 +173,15 @@ public static class MotorProgressao
             s.Series.FirstOrDefault(x => x.Numero == n && x.Realizada) is { } x && AbaixoDoMinimo(x, e.Exercicio, FolgaRepsReducao));
         bool MesmaCarga() => trabalho.All(n =>
             a.Series.FirstOrDefault(x => x.Numero == n && x.Realizada)?.Carga == b.Series.FirstOrDefault(x => x.Numero == n && x.Realizada)?.Carga);
+        // A sessão anterior em que a carga subiu por conta própria também não conta.
+        if (b.Prescritas is { } planoAnterior && SubiuPorConta(b, planoAnterior, trabalho)) return false;
         return Abaixo(a) && Abaixo(b) && MesmaCarga();
     }
 
+    /// <summary>RN-043B: sem máximo definido, o alvo é o próprio mínimo.</summary>
     private static bool NoTopo(SerieFeita s, ExercicioMotor ex) =>
-        ex.RepsMax is { } max ? s.Reps >= max
-        : ex.TempoMaxSeg is { } tmax && s.TempoSeg >= tmax;
+        (ex.RepsMax ?? ex.RepsMin) is { } reps ? s.Reps >= reps
+        : (ex.TempoMaxSeg ?? ex.TempoMinSeg) is { } tempo && s.TempoSeg >= tempo;
 
     /// <param name="folga">Quantas reps abaixo do mínimo contam (1 = qualquer queda).</param>
     private static bool AbaixoDoMinimo(SerieFeita s, ExercicioMotor ex, int folga)
@@ -194,11 +197,12 @@ public static class MotorProgressao
     {
         var feitas = s.Series.Where(x => x.Realizada).OrderBy(x => x.Numero).ToList();
         var ex = e.Exercicio;
-        var valores = string.Join("/", feitas.Select(x => ex.RepsMax is null && x.TempoSeg is { } t ? $"{t}s" : $"{x.Reps}"));
+        var valores = string.Join("/", feitas.Select(x => ex.RepsMin is null && x.TempoSeg is { } t ? $"{t}s" : $"{x.Reps}"));
         var cargas = feitas.Select(x => x.Carga).Distinct().ToList();
         var carga = cargas.Count == 1 && cargas[0] is { } c && c > 0 ? $"{c.ToString("0.##", PtBr)} kg × " : "";
-        var faixa = ex.RepsMin is not null ? $" (faixa {ex.RepsMin}–{ex.RepsMax})"
-            : ex.TempoMinSeg is not null ? $" (alvo {ex.TempoMinSeg}–{ex.TempoMaxSeg}s)" : "";
+        static string Intervalo(int? min, int? max) => max is null || max == min ? $"{min}" : $"{min}–{max}";
+        var faixa = ex.RepsMin is not null ? $" (faixa {Intervalo(ex.RepsMin, ex.RepsMax)})"
+            : ex.TempoMinSeg is not null ? $" (alvo {Intervalo(ex.TempoMinSeg, ex.TempoMaxSeg)}s)" : "";
         return $"{carga}{valores}{faixa}";
     }
 }

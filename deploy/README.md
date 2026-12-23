@@ -55,6 +55,39 @@ Sem o `ImagePath` explícito o serviço não inicia. Log em `$dir\servico.log`.
 
 Redirect Rule opcional no painel: `nsisistemas.com.br/progride*` → `https://progride.nsisistemas.com.br` (302).
 
+## Senhas e usuário do banco
+
+A API entra no banco como `progride_api` (sem superusuário); `progride` fica só para administração e backup.
+Banco novo: basta preencher o `.env`. Banco que já existia (uma vez, depois de um backup):
+
+1. No `.env`: `API_DB_PASSWORD` nova e `POSTGRES_PASSWORD` nova (`openssl rand -hex 24`).
+2. `docker compose stop api` e `docker compose up -d db` (recria o contêiner; os dados ficam no volume).
+3. `docker compose exec db bash /docker-entrypoint-initdb.d/10-usuario-da-api.sh`
+4. Trocar a senha do administrador, porque o `.env` só vale na criação do banco:
+   `docker compose exec db psql -U progride -d progride -c "\password progride"`
+5. `docker compose up -d --build`
+
+`CADASTRO_ABERTO=false` no `.env` impede contas novas (vale após `docker compose up -d api`).
+
+## Backup do banco
+
+`.\deploy\backup.ps1` grava um arquivo em `backups/` (fora do git) e mantém os 30 mais recentes.
+Use `-Destino` para salvar em outro disco ou pasta sincronizada. Para rodar todo dia às 3h:
+
+```powershell
+schtasks /create /tn "Progride backup" /sc daily /st 03:00 /tr "powershell -NoProfile -ExecutionPolicy Bypass -File D:\MeusProjetos\Progride\deploy\backup.ps1"
+```
+
+Restaurar (apaga os dados atuais do banco):
+
+```powershell
+docker compose stop api
+docker compose cp backups\<arquivo>.dump db:/tmp/r.dump
+docker compose exec db pg_restore -U progride -d progride --clean --if-exists /tmp/r.dump
+docker compose exec db bash /docker-entrypoint-initdb.d/10-usuario-da-api.sh
+docker compose start api
+```
+
 ## Desfazer
 
 ```powershell

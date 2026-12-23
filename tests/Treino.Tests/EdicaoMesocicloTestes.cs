@@ -24,11 +24,13 @@ public class EdicaoMesocicloTestes(PostgresFixture pg) : IClassFixture<PostgresF
 
     private static ExercicioDto Ex(string nome, string equip) => new(Guid.NewGuid(), nome, equip, "x", "carga_reps", false, null, [], [], []);
 
+    private readonly AcademiaFalsa _academia = new();
+
     private async Task<T> ComServicoAsync<T>(Func<ServicoMesociclos, Task<T>> acao)
     {
         await using var db = pg.NovoContexto();
         var servico = new ServicoMesociclos(new RepositorioMesociclos(db), new CatalogoFalso(Supino, Rosca, Triceps),
-            new AcademiaFalsa(), new RestricoesFalsas(), new RelogioFixo(Agora));
+            _academia, new RestricoesFalsas(), new RelogioFixo(Agora));
         return await acao(servico);
     }
 
@@ -157,6 +159,38 @@ public class EdicaoMesocicloTestes(PostgresFixture pg) : IClassFixture<PostgresF
         var m = await CriarAtivoNaSemana2Async();
         var edicao = ParaEdicao(m) with { DataInicio = m.DataInicio.AddDays(7) };
         await Assert.ThrowsAsync<ArgumentException>(() => ComServicoAsync(s => s.EditarAsync(_cliente, m.Id, edicao, default)));
+    }
+
+    [Fact] // RN-014: evitado depois de iniciado não trava a edição do resto
+    public async Task Exercicio_evitado_que_ja_estava_no_mesociclo_nao_impede_a_edicao()
+    {
+        var m = await CriarAtivoNaSemana2Async();
+        _academia.Evitados.Add(Supino.Id);
+
+        var r = await ComServicoAsync(s => s.EditarAsync(_cliente, m.Id, ParaEdicao(m) with { Briefing = "novo" }, default));
+        Assert.Contains(r!.Avisos, a => a.Contains("evitados"));
+
+        var comNovo = ComExercicios(ParaEdicao(m), exs => [.. exs, Prescrever(Supino, 4, 20m)]);
+        await Assert.ThrowsAsync<ErroValidacao>(() => ComServicoAsync(s => s.EditarAsync(_cliente, m.Id, comNovo, default)));
+    }
+
+    [Fact] // limite de volume: um pedido não pode encher o banco
+    public async Task Edicao_gigante_e_recusada()
+    {
+        var m = await CriarAtivoNaSemana2Async();
+        var e = ParaEdicao(m);
+        await Assert.ThrowsAsync<ErroValidacao>(() => ComServicoAsync(s => s.EditarAsync(_cliente, m.Id, e with { Briefing = new string('a', 5001) }, default)));
+        await Assert.ThrowsAsync<ErroValidacao>(() => ComServicoAsync(s => s.EditarAsync(_cliente, m.Id,
+            e with { Sessoes = Enumerable.Repeat(e.Sessoes[0], 15).ToList() }, default)));
+    }
+
+    [Fact]
+    public async Task Edicao_de_versao_antiga_e_recusada()
+    {
+        var m = await CriarAtivoNaSemana2Async();
+        await ComServicoAsync(s => s.EditarAsync(_cliente, m.Id, ParaEdicao(m) with { Versao = m.Versao }, default));
+        await Assert.ThrowsAsync<ErroValidacao>(() =>
+            ComServicoAsync(s => s.EditarAsync(_cliente, m.Id, ParaEdicao(m) with { Versao = m.Versao }, default)));
     }
 
     // ---- RN-028B: progressão aprovada ajusta cargas da semana atual (só exercícios ainda não feitos) ----

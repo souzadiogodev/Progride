@@ -90,7 +90,7 @@ public static class CatalogoOficial
 
     public static readonly (string Exercicio, string Substituto, string Motivo)[] Substitutos =
     [
-        ("supino_reto_barra", "supino_maquina", "Se a pontada no peito voltar."),
+        ("supino_reto_barra", "supino_maquina", "Mesmo padrão de movimento, mais estável."),
         ("supino_maquina", "supino_reto_barra", "Variação livre."),
         ("puxada_frontal", "puxada_neutra", "Variação de pegada."),
         ("puxada_neutra", "puxada_frontal", "Variação de pegada."),

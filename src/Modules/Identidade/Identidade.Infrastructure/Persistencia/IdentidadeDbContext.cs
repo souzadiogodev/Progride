@@ -17,8 +17,14 @@ public class IdentidadeDbContext(DbContextOptions<IdentidadeDbContext> options) 
 
         b.Entity<Usuario>(e =>
         {
-            e.ToTable("usuario", t => t.HasCheckConstraint("ck_usuario_papeis",
-                "papeis <@ ARRAY['usuario','personal','nutricionista','admin']::text[]"));
+            e.ToTable("usuario", t =>
+            {
+                t.HasCheckConstraint("ck_usuario_papeis", "papeis <@ ARRAY['usuario','personal','nutricionista','admin']::text[]");
+                t.HasCheckConstraint("ck_usuario_sexo", "sexo IN ('feminino','masculino','outro')");
+                t.HasCheckConstraint("ck_usuario_experiencia", "experiencia IN ('iniciante','intermediario','avancado')");
+                t.HasCheckConstraint("ck_usuario_objetivo", "objetivo IN ('hipertrofia','secar','manutencao','forca')");
+                t.HasCheckConstraint("ck_usuario_dias_por_semana", "dias_por_semana BETWEEN 1 AND 7");
+            });
             e.HasKey(x => x.Id);
             e.Property(x => x.Nome).IsRequired();
             e.Property(x => x.Email).IsRequired();

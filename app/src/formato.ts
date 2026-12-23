@@ -5,6 +5,10 @@ const kg = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 export const formatarKg = (valor: number | null | undefined) => (valor == null ? '—' : `${kg.format(valor)} kg`);
 export const formatarNumero = (valor: number) => kg.format(valor);
 
+const semMilhar = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2, useGrouping: false });
+/** Para campos editáveis: sem ponto de milhar, que seria relido como decimal. */
+export const numeroParaCampo = (valor: number) => semMilhar.format(valor);
+
 /** Aceita vírgula ou ponto; vazio/inválido = null. */
 export function lerNumero(texto: string): number | null {
   const n = Number(texto.replace(',', '.').trim());

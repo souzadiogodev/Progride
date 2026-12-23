@@ -7,7 +7,7 @@ import type { ExercicioPrescrito, Mesociclo, Sessao, SessaoComSeries } from '../
 import type { Degraus } from '../../dominio/degraus';
 import { useDadosTreino } from '../../execucao/DadosTreinoContext';
 import { sincronizador } from '../../execucao/sincronizador';
-import { useSessaoExecucao, type RegistroSerie } from '../../execucao/useSessaoExecucao';
+import { useSessaoExecucao, type PuloSerie, type RegistroSerie } from '../../execucao/useSessaoExecucao';
 import { cores, estilos } from '../../tema';
 import { Botao } from '../Botao';
 import { CartaoExercicio } from './CartaoExercicio';
@@ -20,9 +20,9 @@ const DESCANSO_PADRAO_SEG = 90;
 const INTERVALO_SYNC_MS = 30_000;
 
 /** RN-025: em superset o descanso só começa depois do último exercício do grupo. */
-function ehUltimoDoSuperset(sessao: Sessao, exercicio: ExercicioPrescrito) {
+function ehUltimoDoSuperset(doDia: ExercicioPrescrito[], exercicio: ExercicioPrescrito) {
   if (!exercicio.grupoSuperset) return true;
-  const grupo = sessao.exercicios.filter((e) => e.grupoSuperset === exercicio.grupoSuperset);
+  const grupo = doDia.filter((e) => e.grupoSuperset === exercicio.grupoSuperset);
   return grupo[grupo.length - 1]?.id === exercicio.id;
 }
 
@@ -49,6 +49,7 @@ export function TreinoTela({ route, navigation }: Props) {
       degraus={degraus}
       recentes={dados.recentes}
       aoEncerrar={(id) => navigation.replace('Resumo', { sessaoExecutadaId: id, sessaoId: sessao.id })}
+      aoSairSemRegistrar={() => navigation.goBack()}
     />
   );
 }
@@ -60,12 +61,14 @@ type PropsExecucao = {
   degraus: (tipoEquipamento: string) => Degraus;
   recentes: SessaoComSeries[];
   aoEncerrar: (sessaoExecutadaId: string) => void;
+  aoSairSemRegistrar: () => void;
 };
 
-function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar }: PropsExecucao) {
+function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, aoSairSemRegistrar }: PropsExecucao) {
   const insets = useSafeAreaInsets();
   const { sessaoExecutada, registradas, totalPrescritas, registrar, pular, registrarDor, encerrar } = useSessaoExecucao(mesociclo, sessao, semana);
   const [fimDescanso, setFimDescanso] = useState<number | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
   const [encerrando, setEncerrando] = useState(false);
   const deload = mesociclo.semanas.find((s) => s.numero === semana)?.tipo === 'deload';
 
@@ -75,28 +78,34 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar }: 
     return () => clearInterval(id);
   }, []);
 
-  const aoRegistrar = useCallback(
-    (exercicio: ExercicioPrescrito, r: RegistroSerie) => {
-      void registrar(r);
-      // Tocar na sensação inicia o descanso (T04); correção não reinicia o timer.
-      if (!r.corrigeSerieId && ehUltimoDoSuperset(sessao, exercicio))
-        setFimDescanso(Date.now() + (exercicio.descansoSeg ?? DESCANSO_PADRAO_SEG) * 1000);
-    },
-    [registrar, sessao],
-  );
-
-  const pularDescanso = useCallback(() => setFimDescanso(null), []);
-
   const visiveis = useMemo(
     () => sessao.exercicios.filter((e) => e.series.some((s) => s.semana === semana)),
     [sessao.exercicios, semana],
   );
 
+  // Falha ao gravar no aparelho nunca pode passar em silêncio (RN-039A).
+  const gravando = useCallback((acao: Promise<void>) => {
+    acao.then(() => setErro(null), () => setErro('Não foi possível salvar a série neste aparelho. Tente de novo.'));
+  }, []);
+  const aoPular = useCallback((p: PuloSerie) => gravando(pular(p)), [gravando, pular]);
+
+  const aoRegistrar = useCallback(
+    (exercicio: ExercicioPrescrito, r: RegistroSerie) => {
+      gravando(registrar(r));
+      // Tocar na sensação inicia o descanso (T04); correção não reinicia o timer.
+      if (!r.corrigeSerieId && ehUltimoDoSuperset(visiveis, exercicio))
+        setFimDescanso(Date.now() + (exercicio.descansoSeg ?? DESCANSO_PADRAO_SEG) * 1000);
+    },
+    [gravando, registrar, visiveis],
+  );
+
+  const pularDescanso = useCallback(() => setFimDescanso(null), []);
+
   const finalizar = async () => {
     setEncerrando(true);
     const encerrada = await encerrar();
     if (encerrada) aoEncerrar(encerrada.id);
-    else setEncerrando(false);
+    else aoSairSemRegistrar();
   };
 
   return (
@@ -106,6 +115,7 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar }: 
           {sessao.nome} · Semana {semana}
         </Text>
         <IndicadorSync />
+        {erro && <Text style={estilos.erro}>{erro}</Text>}
         <View style={e.barra} accessibilityLabel={`${registradas.size} de ${totalPrescritas} séries`}>
           <View style={[e.barraCheia, { width: `${totalPrescritas ? Math.min(100, (registradas.size / totalPrescritas) * 100) : 0}%` }]} />
         </View>
@@ -126,7 +136,7 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar }: 
             sessaoExecutadaId={sessaoExecutada?.id}
             registradas={registradas}
             aoRegistrar={aoRegistrar}
-            aoPular={pular}
+            aoPular={aoPular}
             aoRegistrarDor={registrarDor}
           />
         ))}

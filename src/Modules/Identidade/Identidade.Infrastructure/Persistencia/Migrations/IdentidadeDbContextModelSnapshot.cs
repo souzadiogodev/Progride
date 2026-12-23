@@ -19,7 +19,7 @@ namespace Identidade.Infrastructure.Persistencia.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("identidade")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -104,6 +104,10 @@ namespace Identidade.Infrastructure.Persistencia.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revogado_em");
 
+                    b.Property<DateTimeOffset?>("RotacionadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rotacionado_em");
+
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasColumnType("text")
@@ -133,6 +137,10 @@ namespace Identidade.Infrastructure.Persistencia.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int?>("AlturaCm")
+                        .HasColumnType("integer")
+                        .HasColumnName("altura_cm");
+
                     b.Property<DateTimeOffset>("AtualizadoEm")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("atualizado_em");
@@ -145,6 +153,10 @@ namespace Identidade.Infrastructure.Persistencia.Migrations
                         .HasColumnType("date")
                         .HasColumnName("data_nascimento");
 
+                    b.Property<int?>("DiasPorSemana")
+                        .HasColumnType("integer")
+                        .HasColumnName("dias_por_semana");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasColumnType("text")
@@ -154,10 +166,22 @@ namespace Identidade.Infrastructure.Persistencia.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("excluido_em");
 
+                    b.Property<string>("Experiencia")
+                        .HasColumnType("text")
+                        .HasColumnName("experiencia");
+
                     b.Property<string>("Nome")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("nome");
+
+                    b.Property<string>("Objetivo")
+                        .HasColumnType("text")
+                        .HasColumnName("objetivo");
+
+                    b.Property<DateTimeOffset?>("OnboardingEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("onboarding_em");
 
                     b.PrimitiveCollection<List<string>>("Papeis")
                         .IsRequired()
@@ -182,7 +206,15 @@ namespace Identidade.Infrastructure.Persistencia.Migrations
 
                     b.ToTable("usuario", "identidade", t =>
                         {
+                            t.HasCheckConstraint("ck_usuario_dias_por_semana", "dias_por_semana BETWEEN 1 AND 7");
+
+                            t.HasCheckConstraint("ck_usuario_experiencia", "experiencia IN ('iniciante','intermediario','avancado')");
+
+                            t.HasCheckConstraint("ck_usuario_objetivo", "objetivo IN ('hipertrofia','secar','manutencao','forca')");
+
                             t.HasCheckConstraint("ck_usuario_papeis", "papeis <@ ARRAY['usuario','personal','nutricionista','admin']::text[]");
+
+                            t.HasCheckConstraint("ck_usuario_sexo", "sexo IN ('feminino','masculino','outro')");
                         });
                 });
 

@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,7 +7,7 @@ import type { RotasPrivadas } from '../../App';
 import { pendenciaProgressao, type Pendencia } from '../api/progressao';
 import { useAuth } from '../auth/AuthContext';
 import { armazem, type SessaoLocal } from '../execucao/armazem';
-import { sessaoDoDia, sessoesFeitasNaSemana } from '../execucao/dadosTreino';
+import { semanaEm, sessaoDoDia, sessoesFeitasNaSemana } from '../execucao/dadosTreino';
 import { useDadosTreino } from '../execucao/DadosTreinoContext';
 import { cores, estilos } from '../tema';
 import { Botao } from './Botao';
@@ -25,22 +25,37 @@ export function HojeTela({ navigation }: Props) {
   const [emAndamento, setEmAndamento] = useState<SessaoLocal | null>(null);
   const [pendencia, setPendencia] = useState<Pendencia | null>(null);
 
+  const [encerradas, setEncerradas] = useState<SessaoLocal[]>([]);
+  const [hoje, setHoje] = useState(() => new Date());
+
+  // Voltar ao app no dia seguinte: atualiza a data e os dados (não no meio de um treino, RN-039E).
+  useEffect(() => {
+    const ouvinte = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') return;
+      setHoje(new Date());
+      if (navigation.isFocused()) void recarregar();
+    });
+    return () => ouvinte.remove();
+  }, [navigation, recarregar]);
+
   useFocusEffect(
     useCallback(() => {
+      setHoje(new Date());
       void armazem.sessaoEmAndamento().then(setEmAndamento);
+      void armazem.sessoesEncerradas().then(setEncerradas);
       // RN-049G: aviso de revisão ao virar a semana. Sem conexão, só não mostra (o treino segue offline).
       pendenciaProgressao().then((p) => setPendencia(p ?? null), () => setPendencia(null));
     }, []),
   );
 
   const mesociclo = dados?.mesociclo ?? null;
-  const semana = mesociclo?.semanaAtual ?? null;
+  const semana = mesociclo ? semanaEm(mesociclo, hoje) : null;
 
   const { feitas, sugerida } = useMemo(() => {
     if (!mesociclo || semana == null) return { feitas: new Set<string>(), sugerida: null };
-    const f = sessoesFeitasNaSemana(dados?.recentes ?? [], mesociclo, semana);
-    return { feitas: f, sugerida: sessaoDoDia(mesociclo, f, new Date()) };
-  }, [dados?.recentes, mesociclo, semana]);
+    const f = sessoesFeitasNaSemana(dados?.recentes ?? [], encerradas, mesociclo, semana);
+    return { feitas: f, sugerida: sessaoDoDia(mesociclo, f, hoje) };
+  }, [dados?.recentes, encerradas, hoje, mesociclo, semana]);
 
   const semanaInfo = mesociclo?.semanas.find((s) => s.numero === semana);
   const alertas = useMemo(
@@ -48,6 +63,8 @@ export function HojeTela({ navigation }: Props) {
     [sugerida],
   );
   const continuar = emAndamento && mesociclo?.sessoes.find((s) => s.id === emAndamento.sessaoId);
+  // Um treino antigo esquecido aberto não esconde o de hoje.
+  const continuarEhODeHoje = !!continuar && emAndamento?.semanaNumero === semana;
 
   const abrir = (sessaoId: string, numeroSemana: number) => navigation.navigate('Treino', { sessaoId, semana: numeroSemana });
 
@@ -62,6 +79,9 @@ export function HojeTela({ navigation }: Props) {
         <View style={e.links}>
           <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Mesociclo')} hitSlop={8}>
             <Text style={estilos.link}>Mesociclo</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Perfil')} hitSlop={8}>
+            <Text style={estilos.link}>Perfil</Text>
           </Pressable>
           <Pressable accessibilityRole="button" onPress={sair} hitSlop={8}>
             <Text style={estilos.link}>Sair</Text>
@@ -119,7 +139,7 @@ export function HojeTela({ navigation }: Props) {
             <Text style={e.faixa}>Semana de deload{semanaInfo.observacao ? `: ${semanaInfo.observacao}` : ' — cargas mais leves e menos séries.'}</Text>
           )}
 
-          {sugerida && !continuar ? (
+          {sugerida && !continuarEhODeHoje ? (
             <View style={e.cartao}>
               <Text style={e.rotulo}>Treino de hoje</Text>
               <Text style={e.titulo}>
@@ -131,7 +151,7 @@ export function HojeTela({ navigation }: Props) {
               <Botao titulo="Começar treino" onPress={() => abrir(sugerida.id, semana)} />
             </View>
           ) : (
-            !continuar && <Text style={estilos.subtitulo}>Todas as sessões da semana foram feitas. 💪</Text>
+            !sugerida && <Text style={estilos.subtitulo}>Todas as sessões da semana foram feitas. 💪</Text>
           )}
 
           {/* RN-023: pode treinar outra sessão da semana em outro dia */}

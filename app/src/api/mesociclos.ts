@@ -15,5 +15,6 @@ export const editarMesociclo = (id: string, e: EdicaoMesociclo) =>
 export const ativarMesociclo = (id: string) =>
   api<MesocicloResumo>(`/mesociclos/${encodeURIComponent(id)}/ativar`, { method: 'POST' });
 
-export const buscarExercicios = (busca: string) =>
-  api<ExercicioCatalogo[]>(`/catalogo/exercicios?busca=${encodeURIComponent(busca.trim())}`);
+/** Sem os evitados (RN-014), a não ser no Perfil, que precisa dos nomes deles. */
+export const buscarExercicios = (busca: string, incluirEvitados = false) =>
+  api<ExercicioCatalogo[]>(`/catalogo/exercicios?busca=${encodeURIComponent(busca.trim())}${incluirEvitados ? '&incluirEvitados=true' : ''}`);

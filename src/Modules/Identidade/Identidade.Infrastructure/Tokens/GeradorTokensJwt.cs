@@ -26,7 +26,7 @@ internal class GeradorTokensJwt(IOptions<OpcoesJwt> opcoes, TimeProvider relogio
 
     public TimeSpan DuracaoRefresh => TimeSpan.FromDays(_o.DiasRefresh);
 
-    public TokenAcesso GerarAcesso(Usuario usuario)
+    public TokenAcesso GerarAcesso(Usuario usuario, Guid sessaoId)
     {
         var agora = relogio.GetUtcNow();
         var expira = agora.AddMinutes(_o.MinutosAcesso);
@@ -36,6 +36,7 @@ internal class GeradorTokensJwt(IOptions<OpcoesJwt> opcoes, TimeProvider relogio
             new(JwtRegisteredClaimNames.Email, usuario.Email),
             new(JwtRegisteredClaimNames.Name, usuario.Nome),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new(JwtRegisteredClaimNames.Sid, sessaoId.ToString()),
         };
         claims.AddRange(usuario.Papeis.Select(p => new Claim("role", p)));
 

@@ -6,8 +6,8 @@ import { cores } from '../../tema';
 type Props = {
   alvoMinSeg: number | null;
   alvoMaxSeg: number | null;
-  /** Segundos cronometrados, ao parar. */
-  aoParar: (segundos: number) => void;
+  /** Segundos decorridos, a cada segundo: salvar sem parar o cronômetro grava o tempo real. */
+  aoContar: (segundos: number) => void;
 };
 
 const INTERVALO_MS = 250;
@@ -16,7 +16,7 @@ const INTERVALO_MS = 250;
  * T04 / RN-013: cronômetro para exercícios por tempo (ex.: prancha).
  * Usa o relógio do sistema (início guardado), então não atrasa se o app ficar em segundo plano.
  */
-export const Cronometro = memo(function Cronometro({ alvoMinSeg, alvoMaxSeg, aoParar }: Props) {
+export const Cronometro = memo(function Cronometro({ alvoMinSeg, alvoMaxSeg, aoContar }: Props) {
   const [inicio, setInicio] = useState<number | null>(null);
   const [agora, setAgora] = useState(() => Date.now());
 
@@ -27,6 +27,11 @@ export const Cronometro = memo(function Cronometro({ alvoMinSeg, alvoMaxSeg, aoP
   }, [inicio]);
 
   const decorrido = inicio == null ? 0 : Math.max(0, Math.floor((agora - inicio) / 1000));
+  useEffect(() => {
+    if (inicio != null) aoContar(decorrido);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando o segundo muda
+  }, [decorrido, inicio]);
+
   const naFaixa = alvoMinSeg != null && decorrido >= alvoMinSeg;
   const passou = alvoMaxSeg != null && decorrido > alvoMaxSeg;
 
@@ -37,8 +42,8 @@ export const Cronometro = memo(function Cronometro({ alvoMinSeg, alvoMaxSeg, aoP
       setAgora(t);
       return;
     }
+    aoContar(Math.max(0, Math.floor((Date.now() - inicio) / 1000)));
     setInicio(null);
-    aoParar(decorrido);
   };
 
   const cor = passou ? '#FBBF24' : naFaixa ? cores.primaria : cores.texto;

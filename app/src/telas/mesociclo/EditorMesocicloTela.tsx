@@ -10,10 +10,12 @@ import {
   FASES, paraEdicao, paraNovo, problemas, rascunhoDe, rascunhoVazio, reducer, ROTULO_FASE, SEMANAS_MAX, SEMANAS_MIN,
   type Acao, type Rascunho, type SessaoRascunho,
 } from '../../editor/rascunho';
+import { useAuth } from '../../auth/AuthContext';
 import { useDadosTreino } from '../../execucao/DadosTreinoContext';
 import { cores, estilos } from '../../tema';
 import { Botao } from '../Botao';
 import { CampoNumero } from '../comum/CampoNumero';
+import { Chip } from '../comum/Chip';
 import { EditorExercicio } from './EditorExercicio';
 import { SeletorExercicio } from './SeletorExercicio';
 
@@ -24,7 +26,8 @@ const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 /** T08 · Editor de mesociclo. Carrega o rascunho e entrega ao formulário. */
 export function EditorMesocicloTela({ route, navigation }: Props) {
-  const { mesocicloId, copiarDe, numero } = route.params;
+  const { mesocicloId, copiarDe, numero, avisos } = route.params;
+  const objetivo = useAuth().usuario?.objetivo;
   const [inicial, setInicial] = useState<Rascunho | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -35,7 +38,7 @@ export function EditorMesocicloTela({ route, navigation }: Props) {
         const base = mesocicloId ?? copiarDe;
         const r = base
           ? rascunhoDe(await obterMesociclo(base), mesocicloId ? undefined : { numero: numero ?? 1 })
-          : rascunhoVazio(numero ?? 1);
+          : rascunhoVazio(numero ?? 1, objetivo);
         if (ativo) setInicial(r);
       } catch {
         if (ativo) setErro('Esta função precisa de internet.');
@@ -44,11 +47,11 @@ export function EditorMesocicloTela({ route, navigation }: Props) {
     return () => {
       ativo = false;
     };
-  }, [copiarDe, mesocicloId, numero]);
+  }, [copiarDe, mesocicloId, numero, objetivo]);
 
   if (erro) return <Mensagem texto={erro} aoVoltar={() => navigation.goBack()} />;
   if (!inicial) return <View style={[estilos.tela, estilos.conteudo]}><ActivityIndicator color={cores.primaria} /></View>;
-  return <Formulario inicial={inicial} aoConcluir={(id) => navigation.replace('Mesociclo', { id })} aoCancelar={() => navigation.goBack()} />;
+  return <Formulario inicial={inicial} avisos={avisos} aoConcluir={(id) => navigation.replace('Mesociclo', { id })} aoCancelar={() => navigation.goBack()} />;
 }
 
 function Mensagem({ texto, aoVoltar }: { texto: string; aoVoltar: () => void }) {
@@ -60,9 +63,9 @@ function Mensagem({ texto, aoVoltar }: { texto: string; aoVoltar: () => void }) 
   );
 }
 
-type PropsFormulario = { inicial: Rascunho; aoConcluir: (id: string) => void; aoCancelar: () => void };
+type PropsFormulario = { inicial: Rascunho; avisos?: string[]; aoConcluir: (id: string) => void; aoCancelar: () => void };
 
-function Formulario({ inicial, aoConcluir, aoCancelar }: PropsFormulario) {
+function Formulario({ inicial, avisos, aoConcluir, aoCancelar }: PropsFormulario) {
   const insets = useSafeAreaInsets();
   const { recarregar } = useDadosTreino();
   const [r, despachar] = useReducer(reducer, inicial);
@@ -111,6 +114,7 @@ function Formulario({ inicial, aoConcluir, aoCancelar }: PropsFormulario) {
       </View>
 
       <ScrollView contentContainerStyle={[s.conteudo, { paddingBottom: insets.bottom + 32 }]} keyboardShouldPersistTaps="handled">
+        {avisos?.map((a) => <Text key={a} style={s.aviso}>⚠ {a}</Text>)}
         <Secao titulo="Configuração">
           <View style={s.linha}>
             {novo && <CampoNumero rotulo="Número" valor={r.numero} aoMudar={(v) => v && despachar({ tipo: 'cabecalho', campos: { numero: v } })} />}
@@ -141,6 +145,7 @@ function Formulario({ inicial, aoConcluir, aoCancelar }: PropsFormulario) {
           </View>
           <TextInput
             accessibilityLabel="Briefing"
+            maxLength={5000}
             style={[s.campo, s.texto]}
             placeholder="Briefing: como usar este mês, foco, observações"
             placeholderTextColor={cores.textoSuave}
@@ -293,19 +298,6 @@ function Secao({ titulo, children }: { titulo: string; children: React.ReactNode
   );
 }
 
-function Chip({ rotulo, onPress, ativo, desativado }: { rotulo: string; onPress: () => void; ativo?: boolean; desativado?: boolean }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={desativado}
-      onPress={onPress}
-      style={[s.chip, ativo && s.chipAtivo, desativado && { opacity: 0.4 }]}
-    >
-      <Text style={[s.chipTexto, ativo && { color: cores.textoPrimaria }]}>{rotulo}</Text>
-    </Pressable>
-  );
-}
-
 const s = StyleSheet.create({
   topo: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
@@ -322,8 +314,5 @@ const s = StyleSheet.create({
   },
   texto: { textAlign: 'left', minHeight: 70, paddingVertical: 8, textAlignVertical: 'top' },
   valor: { color: cores.texto, fontSize: 18, fontWeight: '700', minWidth: 24, textAlign: 'center' },
-  chip: { borderColor: cores.primaria, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
-  chipAtivo: { backgroundColor: cores.primaria },
-  chipTexto: { color: cores.texto, fontSize: 13 },
   aviso: { color: '#FBBF24', fontSize: 14 },
 });

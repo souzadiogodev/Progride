@@ -7,11 +7,14 @@ export * from './tipos';
 // Celular: SQLite (docs/04-modelo-dados.md, "banco local do app").
 const VERSAO_ESQUEMA = 2;
 
+const BANCO_PRINCIPAL = 'progride.db';
+const CHAVE_DONO = 'dono';
+
 let conexao: Promise<SQLite.SQLiteDatabase> | null = null;
 
-function banco(): Promise<SQLite.SQLiteDatabase> {
-  conexao ??= (async () => {
-    const db = await SQLite.openDatabaseAsync('progride.db');
+function abrir(arquivo: string): Promise<SQLite.SQLiteDatabase> {
+  return (async () => {
+    const db = await SQLite.openDatabaseAsync(arquivo);
     await db.execAsync(`
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS sessao_executada (
@@ -33,7 +36,19 @@ function banco(): Promise<SQLite.SQLiteDatabase> {
     `);
     return db;
   })();
+}
+
+function banco(): Promise<SQLite.SQLiteDatabase> {
+  if (!conexao) throw new Error('Armazém local usado antes de abrir a conta.');
   return conexao;
+}
+
+/** O banco original fica com a primeira conta que o usar; as outras contas do aparelho têm arquivo próprio. */
+async function abrirDaConta(usuarioId: string): Promise<SQLite.SQLiteDatabase> {
+  const principal = await abrir(BANCO_PRINCIPAL);
+  await principal.runAsync('INSERT OR IGNORE INTO cache (chave, valor) VALUES (?, ?)', CHAVE_DONO, JSON.stringify(usuarioId));
+  const l = await principal.getFirstAsync<{ valor: string }>('SELECT valor FROM cache WHERE chave = ?', CHAVE_DONO);
+  return l && JSON.parse(l.valor) === usuarioId ? principal : abrir(`progride-${usuarioId}.db`);
 }
 
 type LinhaSessao = {
@@ -72,6 +87,11 @@ const TABELAS_FILA = ['sessao_executada', 'serie_executada', 'ocorrencia_dor'] a
 const marcadores = (n: number) => Array(n).fill('?').join(',');
 
 export const armazem: ArmazemExecucao = {
+  async abrirPara(usuarioId) {
+    conexao = abrirDaConta(usuarioId);
+    await conexao;
+  },
+
   async salvarSessao(s: SessaoExecutada) {
     const db = await banco();
     await db.runAsync(
@@ -106,10 +126,19 @@ export const armazem: ArmazemExecucao = {
     return l ? sessaoDe(l) : null;
   },
 
-  async sessaoEmAndamento() {
+  async sessaoEmAndamento(filtro) {
     const l = await (await banco()).getFirstAsync<LinhaSessao>(
-      `SELECT * FROM sessao_executada WHERE status = 'em_andamento' ORDER BY iniciada_em DESC LIMIT 1`);
+      `SELECT * FROM sessao_executada s WHERE status = 'em_andamento'
+         AND EXISTS (SELECT 1 FROM serie_executada x WHERE x.sessao_executada_id = s.id)
+         AND (? IS NULL OR (sessao_id = ? AND semana_numero = ?))
+       ORDER BY iniciada_em DESC LIMIT 1`,
+      filtro?.sessaoId ?? null, filtro?.sessaoId ?? null, filtro?.semana ?? null);
     return l ? sessaoDe(l) : null;
+  },
+
+  async sessoesEncerradas() {
+    const linhas = await (await banco()).getAllAsync<LinhaSessao>(`SELECT * FROM sessao_executada WHERE status <> 'em_andamento'`);
+    return linhas.map(sessaoDe);
   },
 
   async seriesDaSessao(sessaoExecutadaId) {
@@ -130,19 +159,28 @@ export const armazem: ArmazemExecucao = {
     return { sessoes: sessoes.map(sessaoDe), series: series.map(serieDe), dores: dores.map(dorDe) };
   },
 
-  async marcar(ids, status, erroMensagem = null) {
+  async marcarEnviando(ids) {
+    if (ids.length === 0) return;
+    const db = await banco();
+    await db.withTransactionAsync(async () => {
+      for (const t of TABELAS_FILA)
+        await db.runAsync(`UPDATE ${t} SET sync_status = 'enviando' WHERE id IN (${marcadores(ids.length)})`, ...ids);
+    });
+  },
+
+  async concluirEnvio(ids, status, erroMensagem = null) {
     if (ids.length === 0) return;
     const db = await banco();
     const incremento = status === 'pendente' || status === 'erro' ? 1 : 0;
     await db.withTransactionAsync(async () => {
       await db.runAsync(
-        `UPDATE sessao_executada SET sync_status = ?, tentativas = tentativas + ? WHERE id IN (${marcadores(ids.length)})`,
+        `UPDATE sessao_executada SET sync_status = ?, tentativas = tentativas + ? WHERE sync_status = 'enviando' AND id IN (${marcadores(ids.length)})`,
         status, incremento, ...ids);
       await db.runAsync(
-        `UPDATE serie_executada SET sync_status = ?, tentativas = tentativas + ?, erro_mensagem = ? WHERE id IN (${marcadores(ids.length)})`,
+        `UPDATE serie_executada SET sync_status = ?, tentativas = tentativas + ?, erro_mensagem = ? WHERE sync_status = 'enviando' AND id IN (${marcadores(ids.length)})`,
         status, incremento, erroMensagem, ...ids);
       await db.runAsync(
-        `UPDATE ocorrencia_dor SET sync_status = ?, tentativas = tentativas + ? WHERE id IN (${marcadores(ids.length)})`,
+        `UPDATE ocorrencia_dor SET sync_status = ?, tentativas = tentativas + ? WHERE sync_status = 'enviando' AND id IN (${marcadores(ids.length)})`,
         status, incremento, ...ids);
     });
   },
@@ -162,9 +200,8 @@ export const armazem: ArmazemExecucao = {
 
   async contagem(): Promise<ContagemFila> {
     const l = await (await banco()).getFirstAsync<{ aguardando: number; erro: number }>(`
-      SELECT
-        (SELECT COUNT(*) FROM serie_executada WHERE sync_status IN ('pendente','enviando')) AS aguardando,
-        (SELECT COUNT(*) FROM serie_executada WHERE sync_status = 'erro') AS erro`);
+      SELECT COALESCE(SUM(sync_status IN ('pendente','enviando')), 0) AS aguardando, COALESCE(SUM(sync_status = 'erro'), 0) AS erro
+      FROM (${TABELAS_FILA.map((t) => `SELECT sync_status FROM ${t}`).join(' UNION ALL ')})`);
     return { aguardando: l?.aguardando ?? 0, erro: l?.erro ?? 0 };
   },
 

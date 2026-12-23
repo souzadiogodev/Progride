@@ -177,6 +177,8 @@ export type EdicaoMesociclo = {
   metas: unknown;
   semanas: Semana[];
   sessoes: NovaSessao[];
+  /** Versão aberta no editor: o servidor recusa se mudou depois. */
+  versao?: number | null;
 };
 
 export type NovoMesociclo = EdicaoMesociclo & { numero: number; origem: 'manual' };

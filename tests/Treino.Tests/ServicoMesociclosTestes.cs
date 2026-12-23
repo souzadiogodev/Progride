@@ -127,13 +127,13 @@ public class ServicoMesociclosTestes
     [Fact] // RN-030
     public async Task Restricao_ativa_vira_alerta_no_exercicio_do_grupo()
     {
-        _restricoes.Ativas.Add(new RestricaoDto(Guid.NewGuid(), Peito.Id, null, "Pontada no peitoral direito", "Se voltar, pare.", "ativa", DateTimeOffset.UtcNow, null));
+        _restricoes.Ativas.Add(new RestricaoDto(Guid.NewGuid(), Peito.Id, null, "Dor ao descer", "Se voltar, pare.", "ativa", DateTimeOffset.UtcNow, null));
         await _servico.CriarAsync(Cliente, Meso(exercicios: [Prescrever(Supino, 20m), Prescrever(Polia, 20m)]), default);
         await _servico.AtivarAsync(Cliente, _repo.Itens[0].Id, default);
 
         var ativo = await _servico.AtivoAsync(Cliente, default);
         var exs = ativo!.Sessoes[0].Exercicios;
-        Assert.Equal(["Pontada no peitoral direito — Se voltar, pare."], exs[0].Alertas);
+        Assert.Equal(["Dor ao descer — Se voltar, pare."], exs[0].Alertas);
         Assert.Empty(exs[1].Alertas);
     }
 

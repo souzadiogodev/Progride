@@ -185,6 +185,7 @@ public class Mesociclo
                 var carga = cargas[serie.Id];
                 if (carga is < 0 or > CargaMaxKg) throw new ArgumentException("Carga fora do limite.");
                 serie.CargaKg = carga;
+                serie.IntensidadeTipo = carga is null ? TiposIntensidade.Livre : TiposIntensidade.Carga;
                 serie.AtualizadoEm = DateTimeOffset.UtcNow;
                 encontradas++;
             }

@@ -81,7 +81,7 @@ public class ServicoProgressao(
             return new RevisaoDto(m.Id, m.Numero, destino - 1, destino, destino > m.SemanasTotal, 0, []);
 
         var itens = await SincronizarAsync(clienteId, m, exec, destino, ct);
-        return new RevisaoDto(m.Id, m.Numero, destino - 1, destino, false, itens.Count(i => i.Decisao.Pendente),
+        return new RevisaoDto(m.Id, m.Numero, SemanaOrigem(m, destino), destino, false, itens.Count(i => i.Decisao.Pendente),
             itens.Select(i => ParaDto(i)).ToList());
     }
 
@@ -128,7 +128,8 @@ public class ServicoProgressao(
     /// RN-049A: as cargas saem da execução real da última semana; as demais semanas começam iguais
     /// e são recalculadas pelo motor a cada semana.
     /// </summary>
-    public async Task<ProximoMesDto?> GerarProximoMesAsync(Guid clienteId, Guid mesocicloId, CancellationToken ct)
+    /// <param name="comecarComDeload">RN-045: semana 1 com as cargas da penúltima semana normal do mês anterior e 1 série a menos.</param>
+    public async Task<ProximoMesDto?> GerarProximoMesAsync(Guid clienteId, Guid mesocicloId, bool comecarComDeload, CancellationToken ct)
     {
         var m = await treino.MesocicloAsync(clienteId, mesocicloId, ct);
         if (m is null) return null;
@@ -137,17 +138,29 @@ public class ServicoProgressao(
 
         var exec = await treino.ExecucoesAsync(clienteId, m.Id, ct);
         var degraus = await academia.DegrausAsync(clienteId, ct);
-        var ultima = m.SemanasTotal;
+        var evitados = await academia.ExerciciosEvitadosAsync(clienteId, ct);
+        var retirados = m.Sessoes.SelectMany(s => s.Exercicios).Where(e => evitados.Contains(e.ExercicioId)).Select(e => e.Nome).Distinct().ToList();
+        m = SemEvitados(m, evitados);
+        // Deload no fim do mês não serve de base: parte da última semana normal (RN-045A).
+        var ultima = SemanaOrigem(m, m.SemanasTotal + 1);
         var sugestoes = new Dictionary<Guid, Sugestao>();
 
         var sessoes = m.Sessoes.OrderBy(s => s.Ordem).Select(s => new NovaSessao(s.Nome, s.DiaSemanaSugerido, s.Observacao,
             s.Exercicios.OrderBy(e => e.Ordem).Select(ex =>
             {
                 var modelo = ModeloDaUltimaSemana(ex, ultima);
-                var sugestao = MotorProgressao.Calcular(Entrada(m, ex, exec, ultima, ultima + 1, modelo, modelo), EscadaPara(ex, degraus));
-                sugestoes[ex.Id] = sugestao;
+                var escada = EscadaPara(ex, degraus);
+                var entrada = Entrada(m, ex, exec, m.SemanasTotal + 1, modelo, modelo);
+                var sugestao = MotorProgressao.Calcular(entrada, escada);
+                var planoDeload = modelo.Count > 1 ? modelo.SkipLast(1).ToList() : modelo;
+                var primeira = comecarComDeload
+                    ? MotorProgressao.Calcular(entrada with { DestinoDeload = true, PrescritasDestino = planoDeload }, escada)
+                    : sugestao;
+                sugestoes[ex.Id] = primeira;
                 var series = Enumerable.Range(1, m.SemanasTotal)
-                    .SelectMany(semana => modelo.Select((p, i) => new NovaSerie(semana, p.Numero, p.Tipo, sugestao.Depois[i])))
+                    .SelectMany(semana => semana == 1 && comecarComDeload
+                        ? planoDeload.Select((p, i) => new NovaSerie(semana, p.Numero, p.Tipo, primeira.Depois[i]))
+                        : modelo.Select((p, i) => new NovaSerie(semana, p.Numero, p.Tipo, sugestao.Depois[i])))
                     .ToList();
                 return new NovoExercicioPrescrito(ex.ExercicioId, ex.GrupoSuperset, ex.RepsMin, ex.RepsMax, ex.TempoMinSeg, ex.TempoMaxSeg,
                     ex.DescansoSeg, ex.LimiteEsforco, ex.Observacao, ex.SubstitutoId, series);
@@ -155,11 +168,12 @@ public class ServicoProgressao(
 
         var novo = new NovoMesociclo(numero, m.Fase, m.SemanasTotal, m.DataInicio.AddDays(7 * m.SemanasTotal),
             $"Gerado pelo app a partir da execução do Mês {m.Numero}.", m.Metas,
-            Enumerable.Range(1, m.SemanasTotal).Select(n => new NovaSemana(n, "normal", null)).ToList(), sessoes);
+            Enumerable.Range(1, m.SemanasTotal).Select(n => new NovaSemana(n, n == 1 && comecarComDeload ? "deload" : "normal", null)).ToList(), sessoes);
         var criado = await treino.CriarAsync(clienteId, novo, ct);
 
-        await RegistrarDecisoesDoNovoMesAsync(clienteId, m, criado.Mesociclo.Id, sugestoes, ct);
-        return new ProximoMesDto(criado.Mesociclo.Id, criado.Mesociclo.Numero, criado.Avisos);
+        await RegistrarDecisoesDoNovoMesAsync(clienteId, m, criado.Mesociclo.Id, ultima, sugestoes, ct);
+        return new ProximoMesDto(criado.Mesociclo.Id, criado.Mesociclo.Numero,
+            [.. retirados.Select(n => $"{n}: retirado por estar na sua lista de exercícios evitados."), .. criado.Avisos]);
     }
 
     // ---------------------------------------------------------------------------------
@@ -174,16 +188,45 @@ public class ServicoProgressao(
     {
         var hoje = DateOnly.FromDateTime(relogio.GetLocalNow().DateTime);
         if (hoje < m.DataInicio) return null;
-        var atual = m.SemanaAtual ?? m.SemanasTotal;
+        // Mês encerrado pela data: oferece o próximo mesmo que tenha faltado sessão na última semana.
+        if (m.SemanaAtual is not { } atual)
+            return exec.Any(x => x.Series.Any(Realizada)) ? m.SemanasTotal + 1 : null;
 
         var feitasNaAtual = exec.Where(x => x.Sessao.SemanaNumero == atual && x.Series.Any(Realizada)).Select(x => x.Sessao.SessaoId).ToHashSet();
         var completa = m.Sessoes.Count > 0 && m.Sessoes.All(s => feitasNaAtual.Contains(s.Id));
         var destino = completa ? atual + 1 : atual;
 
-        var origem = destino - 1;
+        var origem = SemanaOrigem(m, destino);
         if (origem < 1 || !exec.Any(x => x.Sessao.SemanaNumero == origem && x.Series.Any(Realizada))) return null;
         return destino;
     }
+
+    private static bool EhDeload(MesocicloDto m, int semana) => m.Semanas.FirstOrDefault(s => s.Numero == semana)?.Tipo == "deload";
+
+    /// <summary>
+    /// RN-045A: a semana que serve de base é a última normal antes do destino (o deload é pulado).
+    /// Sem semana normal antes, é a imediatamente anterior.
+    /// </summary>
+    private static int SemanaOrigem(MesocicloDto m, int destino)
+    {
+        for (var s = destino - 1; s >= 1; s--)
+            if (!EhDeload(m, s)) return s;
+        return destino - 1;
+    }
+
+    /// <summary>RN-014: o mês novo não leva exercícios evitados; superset que ficou com um só exercício é desfeito.</summary>
+    private static MesocicloDto SemEvitados(MesocicloDto m, IReadOnlySet<Guid> evitados) => m with
+    {
+        Sessoes = m.Sessoes.Select(s =>
+        {
+            var mantidos = s.Exercicios.Where(e => !evitados.Contains(e.ExercicioId)).ToList();
+            return s with
+            {
+                Exercicios = mantidos.Select(e => e.GrupoSuperset is not null && mantidos.Count(o => o.GrupoSuperset == e.GrupoSuperset) < 2
+                    ? e with { GrupoSuperset = null } : e).ToList(),
+            };
+        }).ToList(),
+    };
 
     /// <summary>Calcula/recalcula as sugestões pendentes da semana e grava (decisões tomadas não mudam).</summary>
     private async Task<List<Item>> SincronizarAsync(Guid clienteId, MesocicloDto m, List<SessaoComSeriesDto> exec, int destino, CancellationToken ct)
@@ -204,6 +247,7 @@ public class ServicoProgressao(
         var degraus = await academia.DegrausAsync(clienteId, ct);
         var existentes = (await repo.DaSemanaAsync(clienteId, m.Id, destino, ct)).ToDictionary(d => d.ExercicioPrescritoId);
         var feitosNoDestino = ExerciciosFeitos(m, exec, destino);
+        var origem = SemanaOrigem(m, destino);
         var itens = new List<Item>();
         var mudou = false;
 
@@ -222,11 +266,11 @@ public class ServicoProgressao(
                     continue;
                 }
 
-                var sugestao = MotorProgressao.Calcular(Entrada(m, ex, exec, destino - 1, destino, Plano(ex, destino - 1), seriesDestino), EscadaPara(ex, degraus));
+                var sugestao = MotorProgressao.Calcular(Entrada(m, ex, exec, destino, Plano(ex, origem), seriesDestino), EscadaPara(ex, degraus));
                 var ids = seriesDestino.Select(s => s.Id).ToList();
                 if (d is null)
                 {
-                    d = new DecisaoProgressao(clienteId, m.Id, ex.Id, ex.ExercicioId, destino - 1, destino, ids, sugestao);
+                    d = new DecisaoProgressao(clienteId, m.Id, ex.Id, ex.ExercicioId, origem, destino, ids, sugestao);
                     repo.Adicionar(d);
                     mudou = true;
                 }
@@ -242,16 +286,17 @@ public class ServicoProgressao(
     }
 
     private EntradaMotor Entrada(MesocicloDto m, ExercicioPrescritoDto ex, List<SessaoComSeriesDto> exec,
-        int origem, int destino, IReadOnlyList<SeriePlano> planoOrigem, IReadOnlyList<SeriePlano> planoDestino)
+        int destino, IReadOnlyList<SeriePlano> planoOrigem, IReadOnlyList<SeriePlano> planoDestino)
     {
-        bool Deload(int semana) => m.Semanas.FirstOrDefault(s => s.Numero == semana)?.Tipo == "deload";
+        bool Deload(int semana) => EhDeload(m, semana);
+        var origem = SemanaOrigem(m, destino);
         // RN-045: referência = penúltima semana normal antes do deload
         var referencia = Enumerable.Range(1, Math.Max(destino - 1, 0)).Reverse().Where(s => !Deload(s)).Skip(1).Cast<int?>().FirstOrDefault();
 
         return new EntradaMotor(
             new ExercicioMotor(ex.RepsMin, ex.RepsMax, ex.TempoMinSeg, ex.TempoMaxSeg, ex.LimiteEsforco, ComRestricao: ex.Alertas.Count > 0),
             m.Fase, origem, Deload(origem), destino <= m.SemanasTotal && Deload(destino),
-            planoOrigem, planoDestino, SessoesDoExercicio(ex, exec, origem),
+            planoOrigem, planoDestino, SessoesDoExercicio(ex, exec.Where(x => !Deload(x.Sessao.SemanaNumero)), origem),
             referencia, referencia is { } r ? Plano(ex, r) : []);
     }
 
@@ -259,7 +304,7 @@ public class ServicoProgressao(
     /// Sessões em que o exercício prescrito foi feito (até a semana de origem), mais recente primeiro.
     /// Séries com substituto não contam: a carga de outro exercício não serve de base (RN-042D).
     /// </summary>
-    private static List<SessaoFeita> SessoesDoExercicio(ExercicioPrescritoDto ex, List<SessaoComSeriesDto> exec, int ateSemana)
+    private static List<SessaoFeita> SessoesDoExercicio(ExercicioPrescritoDto ex, IEnumerable<SessaoComSeriesDto> exec, int ateSemana)
     {
         var numeroDaSerie = ex.Series.ToDictionary(s => s.Id, s => s.Numero);
         return exec
@@ -267,7 +312,7 @@ public class ServicoProgressao(
             .Select(x => new SessaoFeita(x.Sessao.SemanaNumero, x.Sessao.IniciadaEm, x.Series
                 .Where(s => s.ExercicioId == ex.ExercicioId && s.SeriePrescritaId is { } id && numeroDaSerie.ContainsKey(id))
                 .Select(s => new SerieFeita(numeroDaSerie[s.SeriePrescritaId!.Value], s.CargaKg, s.Reps, s.TempoSeg, s.EsforcoValor, Realizada(s)))
-                .ToList()))
+                .ToList(), Plano(ex, x.Sessao.SemanaNumero)))
             .Where(s => s.Series.Any(x => x.Realizada))
             .OrderByDescending(s => s.Semana).ThenByDescending(s => s.Data)
             .ToList();
@@ -292,7 +337,7 @@ public class ServicoProgressao(
         return Plano(ex, semana);
     }
 
-    private async Task RegistrarDecisoesDoNovoMesAsync(Guid clienteId, MesocicloDto anterior, Guid novoId,
+    private async Task RegistrarDecisoesDoNovoMesAsync(Guid clienteId, MesocicloDto anterior, Guid novoId, int semanaBase,
         Dictionary<Guid, Sugestao> sugestoes, CancellationToken ct)
     {
         var novo = await treino.MesocicloAsync(clienteId, novoId, ct);
@@ -307,8 +352,8 @@ public class ServicoProgressao(
                 var series = Plano(atual, 1);
                 if (!sugestoes.TryGetValue(velho.Id, out var s) || series.Count != s.Depois.Count) continue;
                 // Grava o que o mês novo recebeu de fato (o criador pode ter arredondado, RN-011).
-                var aplicada = s with { Motivo = $"Mês {anterior.Numero}, semana {anterior.SemanasTotal}: {s.Motivo}", Depois = series.Select(x => x.Carga).ToList() };
-                var d = new DecisaoProgressao(clienteId, novoId, atual.Id, atual.ExercicioId, anterior.SemanasTotal, 1, series.Select(x => x.Id).ToList(), aplicada);
+                var aplicada = s with { Motivo = $"Mês {anterior.Numero}, semana {semanaBase}: {s.Motivo}", Depois = series.Select(x => x.Carga).ToList() };
+                var d = new DecisaoProgressao(clienteId, novoId, atual.Id, atual.ExercicioId, semanaBase, 1, series.Select(x => x.Id).ToList(), aplicada);
                 d.Aceitar(clienteId, agora); // gerar o mês é a aprovação do autor (RN-049)
                 repo.Adicionar(d);
             }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import type { Mesociclo, SerieExecutada, Sensacao, Sessao, SessaoExecutada } from '../api/tipos';
 import { armazem, type SerieLocal } from './armazem';
@@ -40,13 +40,16 @@ function efetivas(series: SerieLocal[]): Map<string, SerieLocal> {
 export function useSessaoExecucao(mesociclo: Mesociclo, sessao: Sessao, semana: number) {
   const [sessaoExecutada, setSessaoExecutada] = useState<SessaoExecutada | null>(null);
   const [series, setSeries] = useState<SerieLocal[]>([]);
+  /** A execução só vai para o aparelho na primeira série: abrir a tela não começa um treino. */
+  const iniciada = useRef(false);
+  /** Séries já gravadas ou sendo gravadas; barra o toque duplo. */
+  const gravadas = useRef(new Set<string>());
 
   // Retoma a sessão em andamento desta mesma sessão/semana ou começa uma nova.
   useEffect(() => {
     let ativo = true;
     (async () => {
-      const aberta = await armazem.sessaoEmAndamento();
-      const retomar = aberta && aberta.sessaoId === sessao.id && aberta.semanaNumero === semana ? aberta : null;
+      const retomar = await armazem.sessaoEmAndamento({ sessaoId: sessao.id, semana });
       const atual: SessaoExecutada = retomar ?? {
         id: randomUUID(),
         sessaoId: sessao.id,
@@ -56,14 +59,12 @@ export function useSessaoExecucao(mesociclo: Mesociclo, sessao: Sessao, semana: 
         status: 'em_andamento',
         versaoMesociclo: mesociclo.versao, // RN-039E: a versão usada fica registrada
       };
-      if (!retomar) {
-        await armazem.salvarSessao(atual);
-        void sincronizador.sincronizar();
-      }
-      const gravadas = await armazem.seriesDaSessao(atual.id);
+      const anteriores = retomar ? await armazem.seriesDaSessao(atual.id) : [];
       if (!ativo) return;
+      iniciada.current = retomar != null;
+      gravadas.current = new Set(anteriores.map((s) => s.corrigeSerieId ?? chaveSerie(s)));
       setSessaoExecutada(atual);
-      setSeries(gravadas);
+      setSeries(anteriores);
     })();
     return () => {
       ativo = false;
@@ -73,13 +74,23 @@ export function useSessaoExecucao(mesociclo: Mesociclo, sessao: Sessao, semana: 
   const gravar = useCallback(
     async (s: Omit<SerieExecutada, 'id' | 'sessaoExecutadaId' | 'registradaEm'>) => {
       if (!sessaoExecutada) return;
+      const chave = s.corrigeSerieId ?? chaveSerie(s);
+      if (gravadas.current.has(chave)) return;
+      gravadas.current.add(chave);
       const nova: SerieExecutada = {
         ...s,
         id: randomUUID(), // ADR-004: id gerado no aparelho
         sessaoExecutadaId: sessaoExecutada.id,
         registradaEm: new Date().toISOString(),
       };
-      await armazem.salvarSerie(nova);
+      try {
+        if (!iniciada.current) await armazem.salvarSessao(sessaoExecutada);
+        iniciada.current = true;
+        await armazem.salvarSerie(nova);
+      } catch (e) {
+        gravadas.current.delete(chave); // não gravou: o usuário precisa poder tentar de novo
+        throw e;
+      }
       setSeries((atuais) => [...atuais, { ...nova, syncStatus: 'pendente', tentativas: 0, erroMensagem: null }]);
       void sincronizador.sincronizar();
     },
@@ -142,7 +153,7 @@ export function useSessaoExecucao(mesociclo: Mesociclo, sessao: Sessao, semana: 
 
   /** RN-042: concluída se todas as séries foram registradas ou puladas; senão, parcial. */
   const encerrar = useCallback(async () => {
-    if (!sessaoExecutada) return null;
+    if (!sessaoExecutada || !iniciada.current) return null; // nada registrado: não há o que encerrar
     const status = registradas.size >= totalPrescritas ? 'concluida' : 'parcial';
     const encerrada: SessaoExecutada = { ...sessaoExecutada, status, concluidaEm: new Date().toISOString() };
     await armazem.salvarSessao(encerrada);

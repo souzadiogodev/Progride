@@ -44,7 +44,9 @@ public record EdicaoMesocicloDto(
     string? Briefing,
     JsonElement? Metas,
     List<NovaSemana> Semanas,
-    List<NovaSessao> Sessoes);
+    List<NovaSessao> Sessoes,
+    /// <summary>Versão que o editor abriu. Se o mesociclo mudou depois disso, a edição é recusada em vez de sobrescrever.</summary>
+    int? Versao = null);
 
 // ---- Saída ----
 

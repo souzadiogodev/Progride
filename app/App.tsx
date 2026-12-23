@@ -11,22 +11,28 @@ import { ResumoTela } from './src/telas/treino/ResumoTela';
 import { RevisaoProgressaoTela } from './src/telas/progressao/RevisaoProgressaoTela';
 import { MesocicloTela } from './src/telas/mesociclo/MesocicloTela';
 import { EditorMesocicloTela } from './src/telas/mesociclo/EditorMesocicloTela';
+import { OnboardingTela } from './src/telas/perfil/OnboardingTela';
+import { ContaTela } from './src/telas/perfil/ContaTela';
+import { PerfilTela } from './src/telas/perfil/PerfilTela';
 import { DadosTreinoProvider } from './src/execucao/DadosTreinoContext';
 import { cores } from './src/tema';
 
 export type RotasPublicas = { Login: undefined; Cadastro: undefined };
 export type RotasPrivadas = {
   Hoje: undefined;
+  Perfil: undefined;
+  Conta: undefined;
   Treino: { sessaoId: string; semana: number };
   Resumo: { sessaoExecutadaId: string; sessaoId: string };
   Mesociclo: { id?: string } | undefined;
   /** mesocicloId = editar; copiarDe = novo a partir de outro; nenhum = novo vazio. */
-  EditorMesociclo: { mesocicloId?: string; copiarDe?: string; numero?: number };
+  EditorMesociclo: { mesocicloId?: string; copiarDe?: string; numero?: number; avisos?: string[] };
   /** T09: sem parâmetros, a próxima semana a revisar (RN-049G). */
   RevisaoProgressao: { mesocicloId?: string; semana?: number } | undefined;
 };
 
 const Publica = createNativeStackNavigator<RotasPublicas>();
+const Inicial = createNativeStackNavigator<{ Onboarding: undefined }>();
 const Privada = createNativeStackNavigator<RotasPrivadas>();
 
 const tema = {
@@ -45,10 +51,21 @@ function Rotas() {
     );
   }
 
+  // T02: só na primeira vez (contas lembradas de versões antigas não têm o campo e seguem direto)
+  if (usuario?.onboardingConcluido === false) {
+    return (
+      <Inicial.Navigator screenOptions={{ headerShown: false }}>
+        <Inicial.Screen name="Onboarding" component={OnboardingTela} />
+      </Inicial.Navigator>
+    );
+  }
+
   return usuario ? (
     <DadosTreinoProvider>
       <Privada.Navigator screenOptions={{ headerShown: false }}>
         <Privada.Screen name="Hoje" component={HojeTela} />
+        <Privada.Screen name="Perfil" component={PerfilTela} />
+        <Privada.Screen name="Conta" component={ContaTela} />
         <Privada.Screen name="Treino" component={TreinoTela} />
         <Privada.Screen name="Resumo" component={ResumoTela} options={{ gestureEnabled: false }} />
         <Privada.Screen name="Mesociclo" component={MesocicloTela} />

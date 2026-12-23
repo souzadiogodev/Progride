@@ -31,15 +31,25 @@ class SincronizadorExecucao {
   private repetir = false;
   private espera = ESPERA_INICIAL_MS;
   private temporizador: ReturnType<typeof setTimeout> | null = null;
-  private iniciado = false;
+  private gatilhosLigados = false;
+  private ativo = false;
 
-  /** Liga os gatilhos: voltar ao primeiro plano e (na web) voltar a conexão. Idempotente. */
+  /** Começa a enviar a fila da conta aberta. Gatilhos: primeiro plano e (na web) volta da conexão. */
   iniciar() {
-    if (this.iniciado) return;
-    this.iniciado = true;
+    this.ativo = true;
+    this.espera = ESPERA_INICIAL_MS;
+    void armazem.recuperarEnviando().then(() => this.sincronizar());
+    if (this.gatilhosLigados) return;
+    this.gatilhosLigados = true;
     AppState.addEventListener('change', (s) => s === 'active' && this.sincronizar());
     if (Platform.OS === 'web') globalThis.addEventListener?.('online', () => this.sincronizar());
-    void armazem.recuperarEnviando().then(() => this.sincronizar());
+  }
+
+  /** Ao sair da conta: a fila dela fica guardada no aparelho até o próximo login. */
+  parar() {
+    this.ativo = false;
+    this.repetir = false;
+    this.cancelarRetentativa();
   }
 
   assinar(ouvinte: Ouvinte): () => void {
@@ -57,6 +67,7 @@ class SincronizadorExecucao {
 
   /** Envia tudo que estiver pendente. Chamadas durante um envio só agendam mais uma rodada. */
   sincronizar(): Promise<void> {
+    if (!this.ativo) return Promise.resolve();
     if (this.emExecucao) {
       this.repetir = true;
       return this.emExecucao;
@@ -75,26 +86,28 @@ class SincronizadorExecucao {
   private async executar() {
     this.publicar({ enviando: true });
     try {
-      for (;;) {
-        const { sessoes, series, dores } = await armazem.pendentes(TAMANHO_LOTE);
-        if (sessoes.length + series.length + dores.length === 0) break;
+      while (this.ativo) {
+        const { sessoes: lidas, series, dores } = await armazem.pendentes(TAMANHO_LOTE);
+        if (lidas.length + series.length + dores.length === 0) break;
 
-        const ids = [...sessoes, ...series, ...dores].map((x) => x.id);
-        await armazem.marcar(ids, 'enviando');
+        const ids = [...lidas, ...series, ...dores].map((x) => x.id);
+        await armazem.marcarEnviando(ids);
+        // Relê depois de marcar: a sessão pode ter sido encerrada entre a leitura e a marcação.
+        const sessoes = (await Promise.all(lidas.map((s) => armazem.sessao(s.id)))).filter((s): s is SessaoLocal => s != null);
         try {
           const r = await enviarLoteExecucao(sessoes.map(sessaoParaEnvio), series.map(serieParaEnvio), dores.map(dorParaEnvio));
-          await armazem.marcar(r.confirmadas, 'sincronizada');
-          for (const rej of r.rejeitadas) await armazem.marcar([rej.id], 'erro', rej.mensagem); // definitivo: não reenvia sozinho
+          await armazem.concluirEnvio(r.confirmadas, 'sincronizada');
+          for (const rej of r.rejeitadas) await armazem.concluirEnvio([rej.id], 'erro', rej.mensagem); // definitivo: não reenvia sozinho
           this.espera = ESPERA_INICIAL_MS;
           this.publicar({ semConexao: false });
         } catch (e) {
           if (!ehTransitorio(e)) {
-            await armazem.marcar(ids, 'erro', e instanceof Error ? e.message : 'Erro ao enviar.');
+            await armazem.concluirEnvio(ids, 'erro', e instanceof Error ? e.message : 'Erro ao enviar.');
             continue;
           }
-          await armazem.marcar(ids, 'pendente');
+          await armazem.concluirEnvio(ids, 'pendente');
           this.publicar({ semConexao: e instanceof ErroApi && e.status === 0 });
-          this.agendarRetentativa();
+          if (this.ativo) this.agendarRetentativa();
           break;
         }
       }

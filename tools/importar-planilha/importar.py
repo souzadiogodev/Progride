@@ -2,8 +2,8 @@
 Importa a planilha de treino (formato "Treino_<nome>_Mes<N>.xlsx") para o Progride.
 
 Uso único na F1 (roadmap M1): lê as abas "Como usar" e "Semana XX", monta o mesociclo
-e envia para a API. Também cadastra a restrição do peito e o exercício evitado
-(elevação pélvica), que estão descritos na planilha/CLAUDE.md.
+e envia para a API. Este arquivo é público: dado pessoal não entra aqui. Restrições e
+exercícios evitados são cadastrados no app (Perfil); as metas vêm de um JSON seu (--metas).
 
     pip install openpyxl
     python importar.py caminho/da/planilha.xlsx --api http://localhost:8080 --email voce@email.com
@@ -151,7 +151,7 @@ def ler_semanas(planilha):
     return semanas
 
 
-def montar_mesociclo(planilha, ids, numero_meso, fase, data_inicio):
+def montar_mesociclo(planilha, ids, numero_meso, fase, data_inicio, metas):
     semanas = ler_semanas(planilha)
     referencia = next((s for s in semanas if s["tipo"] == "normal"), semanas[0])
 
@@ -202,13 +202,7 @@ def montar_mesociclo(planilha, ids, numero_meso, fase, data_inicio):
         "semanasTotal": len(semanas),
         "dataInicio": data_inicio,
         "briefing": ler_briefing(planilha) + f"\n\n(Semanas {primeira} a {ultima} da planilha original.)",
-        # RN-029: metas copiadas da aba "Como usar"
-        "metas": {
-            "cardio": {"vezesSemana": "2-3", "duracaoMin": "25-40", "zona": 2, "quando": "Depois do Push, Pull ou Upper, ou sábado. Nunca antes de perna."},
-            "passosDia": {"min": 8000, "max": 10000},
-            "kcalDia": {"min": 2100, "max": 2200},
-            "proteinaGDia": 150,
-        },
+        "metas": metas,  # RN-029
         "semanas": [{"numero": s["numero"], "tipo": s["tipo"], "observacao": f"Semana {s['global']}: {s['observacao']}"} for s in semanas],
         "sessoes": sessoes,
         "origem": "manual",
@@ -249,15 +243,21 @@ def main():
     p.add_argument("--numero", type=int, help="Número do mesociclo (padrão: tirado do nome do arquivo, ex.: Mes4 -> 4)")
     p.add_argument("--fase", default="secar")
     p.add_argument("--data-inicio", default="2026-11-16", help="Segunda-feira da primeira semana (AAAA-MM-DD)")
+    p.add_argument("--metas", help="Arquivo JSON com as metas do mês (cardio, passos, kcal, proteína)")
     p.add_argument("--simular", action="store_true", help="Só imprime o JSON; não envia nada")
     a = p.parse_args()
 
     numero_meso = a.numero or int(re.search(r"mes\s*(\d+)", normalizar(os.path.basename(a.planilha))).group(1))
     planilha = openpyxl.load_workbook(a.planilha, data_only=True)
 
+    metas = None
+    if a.metas:
+        with open(a.metas, encoding="utf-8") as f:
+            metas = json.load(f)
+
     if a.simular:
         ids = {nome: f"<{nome}>" for nome in set(NOMES.values()) | set(SUBSTITUTOS.values())}
-        print(json.dumps(montar_mesociclo(planilha, ids, numero_meso, a.fase, a.data_inicio), ensure_ascii=False, indent=2))
+        print(json.dumps(montar_mesociclo(planilha, ids, numero_meso, a.fase, a.data_inicio, metas), ensure_ascii=False, indent=2))
         return
 
     if not a.email:
@@ -267,28 +267,13 @@ def main():
     api = Api(a.api)
     api.token = api.chamar("POST", "/auth/login", {"email": a.email, "senha": senha, "dispositivo": "importador"})["accessToken"]
 
-    catalogo = api.chamar("GET", "/catalogo/exercicios")
+    catalogo = api.chamar("GET", "/catalogo/exercicios?incluirEvitados=true")
     ids = {e["nome"]: e["id"] for e in catalogo}
     faltando = (set(NOMES.values()) | set(SUBSTITUTOS.values())) - ids.keys()
     if faltando:
         sys.exit(f"Exercícios não encontrados no catálogo: {sorted(faltando)}")
 
-    # RN-014: elevação pélvica é exercício evitado
-    api.chamar("PUT", f"/academia/exercicios-evitados/{ids['Elevação pélvica (hip thrust)']}", {"motivo": "Exercício evitado."})
-
-    # RN-050: pontada no peitoral direito (aba "Como usar")
-    grupos = {g["nome"]: g["id"] for g in api.chamar("GET", "/catalogo/grupos-musculares")}
-    restricoes = api.chamar("GET", "/restricoes/")
-    descricao = "Pontada no peitoral direito"
-    if not any(r["descricao"] == descricao and r["status"] == "ativa" for r in restricoes):
-        api.chamar("POST", "/restricoes/", {
-            "grupoMuscularId": grupos["Peitoral maior"],
-            "regiao": "superior",
-            "descricao": descricao,
-            "orientacao": "Se a pontada voltar no treino, pare o exercício de peito na hora.",
-        })
-
-    criado = api.chamar("POST", "/mesociclos/", montar_mesociclo(planilha, ids, numero_meso, a.fase, a.data_inicio))
+    criado = api.chamar("POST", "/mesociclos/", montar_mesociclo(planilha, ids, numero_meso, a.fase, a.data_inicio, metas))
     meso = criado["mesociclo"]
     api.chamar("POST", f"/mesociclos/{meso['id']}/ativar")
 

@@ -1,11 +1,13 @@
 import { apagarSeguro, gravarSeguro, lerSeguro } from '../armazenamento';
+import { dispositivo } from '../auth/dispositivo';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8080').replace(/\/$/, '');
 
 const CHAVE_REFRESH = 'progride.refresh';
 const CHAVE_USUARIO = 'progride.usuario';
 
-export type Usuario = { id: string; nome: string; email: string; papeis: string[] };
+export type Usuario = { id: string; nome: string; email: string; papeis: string[];
+  onboardingConcluido?: boolean; consentiuSaude?: boolean; objetivo?: string | null };
 export type RespostaAutenticacao = {
   accessToken: string;
   expiraEm: string;
@@ -69,15 +71,20 @@ async function enviar(caminho: string, init: RequestInit = {}, autenticado = tru
   }
 }
 
-/** Tenta renovar a sessão com o refresh token salvo. Chamadas simultâneas compartilham a mesma renovação. */
+/**
+ * Tenta renovar a sessão com o refresh token salvo. false = sessão inválida (só com 401);
+ * rede ou servidor fora do ar lançam ErroApi, para não derrubar o login de quem está treinando.
+ * Chamadas simultâneas compartilham a mesma renovação.
+ */
 export function renovarSessao(): Promise<boolean> {
   renovando ??= (async () => {
     try {
       const refreshToken = await lerSeguro(CHAVE_REFRESH);
       if (!refreshToken) return false;
-      const res = await enviar('/auth/renovar', { method: 'POST', body: JSON.stringify({ refreshToken }) }, false);
+      const res = await enviar('/auth/renovar', { method: 'POST', body: JSON.stringify({ refreshToken, dispositivo }) }, false);
       if (!res.ok) {
-        if (res.status === 401) await limparSessao();
+        if (res.status !== 401) throw await lerErro(res);
+        await limparSessao();
         return false;
       }
       await salvarSessao(await res.json());
