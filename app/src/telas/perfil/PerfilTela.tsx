@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RotasPrivadas } from '../../../App';
 import { useDadosTreino } from '../../execucao/DadosTreinoContext';
 import { estilos } from '../../tema';
-import { SecaoAcademia, SecaoConsentimento, SecaoDadosPessoais, SecaoEvitados, SecaoPeso, SecaoRestricoes } from './secoes';
+import { SecaoAcademia } from './SecaoAcademia';
+import { SecaoConsentimento, SecaoDadosPessoais, SecaoEvitados, SecaoPeso, SecaoRestricoes } from './secoes';
 
 /** T12 · Perfil */
 export function PerfilTela({ navigation }: NativeStackScreenProps<RotasPrivadas, 'Perfil'>) {

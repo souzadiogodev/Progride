@@ -5,7 +5,8 @@ import { concluirOnboarding } from '../../api/perfil';
 import { useAuth } from '../../auth/AuthContext';
 import { estilos } from '../../tema';
 import { Botao } from '../Botao';
-import { SecaoAcademia, SecaoConsentimento, SecaoDadosPessoais, SecaoEvitados, SecaoPeso, SecaoRestricoes } from './secoes';
+import { SecaoAcademia } from './SecaoAcademia';
+import { SecaoConsentimento, SecaoDadosPessoais, SecaoEvitados, SecaoPeso, SecaoRestricoes } from './secoes';
 
 /** T02: passos curtos. O consentimento pode ser recusado; sem ele, os dados de saúde não são pedidos (RN-003). */
 export function OnboardingTela() {

@@ -3,10 +3,9 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { buscarExercicios } from '../../api/mesociclos';
 import {
   consentirSaude, criarRestricao, deixarDeEvitar, evitarExercicio, listarAvaliacoes, listarEvitados, listarGrupos, listarRestricoes,
-  obterDados, registrarPeso, resolverRestricao, revogarSaude, salvarDados, salvarIncremento, type DadosPessoais,
+  obterDados, registrarPeso, resolverRestricao, revogarSaude, salvarDados, type DadosPessoais,
 } from '../../api/perfil';
-import type { ExercicioCatalogo, Incremento } from '../../api/tipos';
-import { buscarPerfilAcademia } from '../../api/treino';
+import type { ExercicioCatalogo } from '../../api/tipos';
 import { useAuth } from '../../auth/AuthContext';
 import { FASES, ROTULO_FASE } from '../../editor/rascunho';
 import { formatarKg } from '../../formato';
@@ -19,9 +18,6 @@ import { usePedido } from './usePedido';
 
 // Seções usadas no onboarding (T02) e no perfil (T12).
 
-const ROTULO_EQUIPAMENTO: Record<string, string> = {
-  halter: 'Halteres', polia: 'Polia', maquina: 'Máquina', barra: 'Barra (total)', anilha: 'Anilha livre', outro: 'Outro',
-};
 const SEXOS = [['feminino', 'Feminino'], ['masculino', 'Masculino'], ['outro', 'Outro']] as const;
 const EXPERIENCIAS = [['iniciante', 'Iniciante'], ['intermediario', 'Intermediário'], ['avancado', 'Avançado']] as const;
 const DIAS = [1, 2, 3, 4, 5, 6, 7];
@@ -72,7 +68,7 @@ const comBarras = (texto: string) => {
 };
 
 /** No onboarding, salvar já avança: assim ninguém passa de passo perdendo o que preencheu. */
-type PropsSalvar = { aoSalvar?: () => void };
+export type PropsSalvar = { aoSalvar?: () => void };
 
 export function SecaoDadosPessoais({ aoSalvar }: PropsSalvar) {
   const { atualizarUsuario } = useAuth();
@@ -136,40 +132,6 @@ export function SecaoDadosPessoais({ aoSalvar }: PropsSalvar) {
           <Botao titulo={aoSalvar ? 'Salvar e continuar' : 'Salvar dados'} onPress={salvar} carregando={ocupado} />
         </>
       )}
-    </Secao>
-  );
-}
-
-/** RN-010: incremento de carga por equipamento. */
-export function SecaoAcademia({ aoSalvar }: PropsSalvar) {
-  const { valor: perfil, setValor, erro, ocupado, executar } = usePedido(buscarPerfilAcademia);
-  const [salvo, setSalvo] = useState(false);
-  const mudar = (tipo: string, campos: Partial<Incremento>) => {
-    setSalvo(false);
-    if (perfil) setValor({ ...perfil, incrementos: perfil.incrementos.map((i) => (i.tipoEquipamento === tipo ? { ...i, ...campos } : i)) });
-  };
-  const salvar = async () => {
-    const lista = perfil?.incrementos ?? [];
-    const ok = await executar(async () => {
-      for (const i of lista) await salvarIncremento(i);
-    });
-    setSalvo(ok);
-    if (ok) aoSalvar?.();
-  };
-  return (
-    <Secao titulo="Academia" ajuda="De quanto em quanto a carga sobe em cada equipamento, em kg. O app só sugere pesos que existem." erro={erro}>
-      {perfil?.incrementos.map((i) => (
-        <View key={i.tipoEquipamento} style={e.item}>
-          <Text style={[e.texto, { flex: 1 }]}>{ROTULO_EQUIPAMENTO[i.tipoEquipamento] ?? i.tipoEquipamento}</Text>
-          {i.valoresEspecificos?.length ? (
-            <Text style={estilos.rotulo}>pesos definidos um a um</Text>
-          ) : (
-            <CampoNumero rotulo="de … em …" decimal valor={i.incrementoKg || null} aoMudar={(v) => mudar(i.tipoEquipamento, { incrementoKg: v ?? 0 })} />
-          )}
-        </View>
-      ))}
-      {salvo && <Text style={e.texto}>✓ Academia salva</Text>}
-      {perfil && <Botao titulo={aoSalvar ? 'Salvar e continuar' : 'Salvar academia'} onPress={salvar} carregando={ocupado} />}
     </Secao>
   );
 }
