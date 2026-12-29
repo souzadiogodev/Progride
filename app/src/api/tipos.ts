@@ -134,6 +134,8 @@ export type MesocicloResumo = {
   dataInicio: string;
   status: 'rascunho' | 'publicado' | 'ativo' | 'encerrado';
   versao: number;
+  /** 'ia' = proposto pelo personal com IA (RN-070). */
+  origem: 'manual' | 'modelo' | 'ia';
 };
 
 export type ExercicioCatalogo = {

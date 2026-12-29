@@ -6,6 +6,7 @@ import type { RotasPrivadas } from '../../../App';
 import { useDadosTreino } from '../../execucao/DadosTreinoContext';
 import { estilos } from '../../tema';
 import { SecaoAcademia } from './SecaoAcademia';
+import { SecaoPersonal } from './SecaoPersonal';
 import { SecaoConsentimento, SecaoDadosPessoais, SecaoEvitados, SecaoPeso, SecaoRestricoes } from './secoes';
 
 /** T12 · Perfil */
@@ -33,6 +34,7 @@ export function PerfilTela({ navigation }: NativeStackScreenProps<RotasPrivadas,
       <SecaoConsentimento />
       <SecaoRestricoes />
       <SecaoPeso />
+      <SecaoPersonal />
     </ScrollView>
   );
 }

@@ -2,6 +2,7 @@ using System.Text;
 using Academia.Infrastructure;
 using Avaliacao.Infrastructure;
 using Catalogo.Infrastructure;
+using IA.Infrastructure;
 using Identidade.Infrastructure;
 using Identidade.Infrastructure.Persistencia;
 using Identidade.Infrastructure.Tokens;
@@ -23,7 +24,8 @@ builder.Services
     .AddModuloAcademia(builder.Configuration)
     .AddModuloAvaliacao(builder.Configuration)
     .AddModuloTreino(builder.Configuration)
-    .AddModuloProgressao(builder.Configuration);
+    .AddModuloProgressao(builder.Configuration)
+    .AddModuloIA(builder.Configuration);
 
 var jwt = builder.Configuration.GetSection(OpcoesJwt.Secao).Get<OpcoesJwt>() ?? new OpcoesJwt();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -76,6 +78,7 @@ if (app.Configuration.GetValue("AplicarMigrationsAoIniciar", false))
     await sp.GetRequiredService<AvaliacaoDbContext>().Database.MigrateAsync();
     await sp.GetRequiredService<TreinoDbContext>().Database.MigrateAsync();
     await sp.GetRequiredService<ProgressaoDbContext>().Database.MigrateAsync();
+    await sp.GetRequiredService<IADbContext>().Database.MigrateAsync();
 }
 
 app.UseExceptionHandler();
@@ -93,6 +96,7 @@ app.MapAvaliacao();
 app.MapTreino();
 app.MapExecucao();
 app.MapProgressao();
+app.MapIA();
 
 app.Run();
 

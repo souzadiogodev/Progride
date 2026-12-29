@@ -50,7 +50,7 @@ public record EdicaoMesocicloDto(
 
 // ---- Saída ----
 
-public record MesocicloResumoDto(Guid Id, int Numero, string Fase, int SemanasTotal, DateOnly DataInicio, string Status, int Versao);
+public record MesocicloResumoDto(Guid Id, int Numero, string Fase, int SemanasTotal, DateOnly DataInicio, string Status, int Versao, string Origem);
 
 public record MesocicloCriadoDto(MesocicloResumoDto Mesociclo, IReadOnlyList<string> Avisos);
 

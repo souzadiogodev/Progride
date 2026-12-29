@@ -49,6 +49,7 @@ function Exercicios({ abrir }: { abrir: (exercicioId: string, nome: string) => v
         <Text style={e.nota}>
           {x.sessoes} {x.sessoes === 1 ? 'treino' : 'treinos'} · último em {new Date(x.ultimaEm).toLocaleDateString('pt-BR')}
         </Text>
+        {x.estagnado && <Text style={e.aviso}>sem melhorar há 3 treinos ou mais</Text>}
       </View>
       <Text style={e.seta}>›</Text>
     </Pressable>
@@ -63,5 +64,6 @@ const e = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', backgroundColor: cores.superficie, borderRadius: 14, padding: 14 },
   nome: { color: cores.texto, fontSize: 16, fontWeight: '700' },
   nota: { color: cores.textoSuave, fontSize: 13 },
+  aviso: { color: cores.aviso, fontSize: 13 },
   seta: { color: cores.textoSuave, fontSize: 22 },
 });

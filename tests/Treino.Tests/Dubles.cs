@@ -18,6 +18,9 @@ internal class RepoFalso : IRepositorioMesociclos
     public Task<List<Mesociclo>> ListarAsync(Guid c, CancellationToken ct) => Task.FromResult(Itens.Where(m => m.ClienteId == c).ToList());
     public Task<bool> NumeroExisteAsync(Guid c, int n, CancellationToken ct) => Task.FromResult(Itens.Any(m => m.ClienteId == c && m.Numero == n));
     public void Adicionar(Mesociclo m) => Itens.Add(m);
+    public void Remover(Mesociclo m) => Itens.Remove(m);
+    public HashSet<Guid> ComExecucao { get; } = [];
+    public Task<bool> TemExecucaoAsync(Guid id, CancellationToken ct) => Task.FromResult(ComExecucao.Contains(id));
     public Task SalvarAsync(CancellationToken ct) => Task.CompletedTask;
     public Task EmTransacaoAsync(Func<Task> acao, CancellationToken ct) => acao();
 }

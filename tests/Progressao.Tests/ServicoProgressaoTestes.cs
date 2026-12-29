@@ -116,7 +116,7 @@ public class ServicoProgressaoTestes
         public Task<MesocicloCriadoDto> CriarAsync(Guid c, NovoMesociclo n, CancellationToken ct)
         {
             Criado = n;
-            return Task.FromResult(new MesocicloCriadoDto(new MesocicloResumoDto(Guid.NewGuid(), n.Numero, n.Fase, n.SemanasTotal, n.DataInicio, "rascunho", 1), []));
+            return Task.FromResult(new MesocicloCriadoDto(new MesocicloResumoDto(Guid.NewGuid(), n.Numero, n.Fase, n.SemanasTotal, n.DataInicio, "rascunho", 1, "manual"), []));
         }
     }
 

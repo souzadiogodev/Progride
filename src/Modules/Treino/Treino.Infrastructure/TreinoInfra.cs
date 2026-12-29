@@ -139,6 +139,14 @@ internal class RepositorioMesociclos(TreinoDbContext db) : IRepositorioMesociclo
         db.Mesociclos.AnyAsync(m => m.ClienteId == clienteId && m.Numero == numero, ct);
 
     public void Adicionar(Mesociclo m) => db.Mesociclos.Add(m);
+    public void Remover(Mesociclo m) => db.Mesociclos.Remove(m);
+
+    public Task<bool> TemExecucaoAsync(Guid mesocicloId, CancellationToken ct) =>
+        (from se in db.SessoesExecutadas
+         join s in db.Set<Sessao>() on se.SessaoId equals s.Id
+         where s.MesocicloId == mesocicloId
+         select se.Id).AnyAsync(ct);
+
     public Task SalvarAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 
     public async Task EmTransacaoAsync(Func<Task> acao, CancellationToken ct)
@@ -227,25 +235,14 @@ internal class RepositorioEvolucao(TreinoDbContext db) : IRepositorioEvolucao
         && !db.SeriesExecutadas.Any(c => c.CorrigeSerieId == s.Id)
         && !db.Set<SeriePrescrita>().Any(p => p.Id == s.SeriePrescritaId && p.TipoSerie == TiposSerie.Aquecimento));
 
-    public async Task<List<ExercicioTreinado>> ExerciciosAsync(Guid clienteId, CancellationToken ct)
-    {
-        var grupos = await (from s in QueContam()
-                            join se in db.SessoesExecutadas on s.SessaoExecutadaId equals se.Id
-                            where se.ClienteId == clienteId
-                            group se by s.ExercicioId into g
-                            select new { g.Key, Sessoes = g.Select(x => x.Id).Distinct().Count(), Ultima = g.Max(x => x.IniciadaEm) })
-            .ToListAsync(ct);
-        return grupos.Select(g => new ExercicioTreinado(g.Key, g.Sessoes, g.Ultima)).ToList();
-    }
-
-    public Task<List<SerieDaEvolucao>> SeriesAsync(Guid clienteId, Guid exercicioId, CancellationToken ct) =>
+    public Task<List<SerieDaEvolucao>> SeriesAsync(Guid clienteId, Guid? exercicioId, CancellationToken ct) =>
         (from s in QueContam()
          join se in db.SessoesExecutadas on s.SessaoExecutadaId equals se.Id
          join sp in db.Set<Sessao>() on se.SessaoId equals sp.Id
          join m in db.Mesociclos on sp.MesocicloId equals m.Id
-         where se.ClienteId == clienteId && s.ExercicioId == exercicioId
+         where se.ClienteId == clienteId && (exercicioId == null || s.ExercicioId == exercicioId)
          select new SerieDaEvolucao(
-             se.Id, se.IniciadaEm, m.Numero, se.SemanaNumero,
+             s.ExercicioId, se.Id, se.IniciadaEm, m.Numero, m.Fase, se.SemanaNumero,
              db.Set<Semana>().Any(w => w.MesocicloId == m.Id && w.Numero == se.SemanaNumero && w.Tipo == TiposSemana.Deload),
              s.NumeroSerie, s.CargaKg, s.Reps, s.TempoSeg, s.EsforcoValor))
         .ToListAsync(ct);

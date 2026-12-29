@@ -14,6 +14,8 @@ public interface IRepositorioMesociclos
     Task<List<Mesociclo>> ListarAsync(Guid clienteId, CancellationToken ct);
     Task<bool> NumeroExisteAsync(Guid clienteId, int numero, CancellationToken ct);
     void Adicionar(Mesociclo m);
+    void Remover(Mesociclo m);
+    Task<bool> TemExecucaoAsync(Guid mesocicloId, CancellationToken ct);
     Task SalvarAsync(CancellationToken ct);
     Task EmTransacaoAsync(Func<Task> acao, CancellationToken ct);
 }
@@ -128,6 +130,18 @@ public class ServicoMesociclos(
         return Resumo(m);
     }
 
+    /// <summary>RN-070A: só rascunho sem treino registrado pode ser apagado. False se não existe ou é de outro usuário.</summary>
+    public async Task<bool> DescartarRascunhoAsync(Guid clienteId, Guid id, CancellationToken ct)
+    {
+        var m = await repo.ObterAsync(clienteId, id, ct);
+        if (m is null) return false;
+        if (m.Status != StatusMesociclo.Rascunho) throw new ErroValidacao("Só dá para descartar um rascunho.");
+        if (await repo.TemExecucaoAsync(id, ct)) throw new ErroValidacao("Este rascunho já tem treino registrado e não pode ser descartado.");
+        repo.Remover(m);
+        await repo.SalvarAsync(ct);
+        return true;
+    }
+
     public async Task<IReadOnlyList<MesocicloResumoDto>> ListarAsync(Guid clienteId, CancellationToken ct) =>
         (await repo.ListarAsync(clienteId, ct)).Select(Resumo).ToList();
 
@@ -182,5 +196,5 @@ public class ServicoMesociclos(
     }
 
     private static MesocicloResumoDto Resumo(Mesociclo m) =>
-        new(m.Id, m.Numero, m.Fase, m.SemanasTotal, m.DataInicio, m.Status, m.Versao);
+        new(m.Id, m.Numero, m.Fase, m.SemanasTotal, m.DataInicio, m.Status, m.Versao, m.Origem);
 }

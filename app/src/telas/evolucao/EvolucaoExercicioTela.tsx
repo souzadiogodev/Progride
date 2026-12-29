@@ -25,7 +25,8 @@ const textoSerie = (s: SerieEvolucao) => {
 export function EvolucaoExercicioTela({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { exercicioId, nome } = route.params;
-  const { valor: pontos, erro } = usePedido(useCallback(() => obterEvolucao(exercicioId), [exercicioId]));
+  const { valor, erro } = usePedido(useCallback(async () => ({ evolucao: await obterEvolucao(exercicioId) }), [exercicioId]));
+  const evolucao = valor?.evolucao;
 
   return (
     <View style={[estilos.tela, { paddingTop: insets.top }]}>
@@ -35,9 +36,10 @@ export function EvolucaoExercicioTela({ route, navigation }: Props) {
       <ScrollView contentContainerStyle={[e.conteudo, { paddingBottom: insets.bottom + 24 }]}>
         <Text accessibilityRole="header" style={e.titulo}>{nome}</Text>
         {erro && <Text style={estilos.erro}>{erro}</Text>}
-        {!pontos && !erro && <ActivityIndicator color={cores.primaria} />}
-        {pontos?.length === 0 && <Text style={estilos.subtitulo}>Você ainda não registrou este exercício. Depois do primeiro treino, a evolução aparece aqui.</Text>}
-        {!!pontos?.length && <Conteudo pontos={pontos} />}
+        {!valor && !erro && <ActivityIndicator color={cores.primaria} />}
+        {valor && !evolucao && <Text style={estilos.subtitulo}>Você ainda não registrou este exercício. Depois do primeiro treino, a evolução aparece aqui.</Text>}
+        {evolucao?.estagnado && <Text style={e.aviso}>Sem melhorar há 3 treinos ou mais. Vale rever descanso, técnica ou trocar por uma variação.</Text>}
+        {evolucao && <Conteudo pontos={evolucao.pontos} />}
       </ScrollView>
     </View>
   );
@@ -107,6 +109,7 @@ const e = StyleSheet.create({
   titulo: { color: cores.texto, fontSize: 24, fontWeight: '800' },
   linha: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   nota: { color: cores.textoSuave, fontSize: 13 },
+  aviso: { color: cores.aviso, fontSize: 14 },
   resumo: { color: cores.texto, fontSize: 16, fontWeight: '700' },
   secao: { color: cores.texto, fontSize: 18, fontWeight: '700', marginTop: 8 },
   cartao: { backgroundColor: cores.superficie, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 6 },

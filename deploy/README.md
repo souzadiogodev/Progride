@@ -92,6 +92,19 @@ docker compose exec db bash /docker-entrypoint-initdb.d/10-usuario-da-api.sh
 docker compose start api
 ```
 
+## Personal com IA (servidor MCP)
+
+Roda neste PC e fala com a API local. Nunca vai para o túnel. Uma vez, no PowerShell, na raiz do projeto:
+
+```powershell
+$mcp = "$env:LOCALAPPDATA\Progride.Mcp\app"
+dotnet publish src/Progride.Mcp -c Release -o $mcp
+& "$mcp\Progride.Mcp.exe" entrar          # pede e-mail e senha; a senha não é guardada
+claude mcp add --scope user progride -- "$mcp\Progride.Mcp.exe"
+```
+
+Depois, numa conversa nova do Claude: "quero falar com o meu personal". `Progride.Mcp.exe sair` encerra a sessão deste PC. Para atualizar, feche as conversas que o usam e repita o `dotnet publish`.
+
 ## Desfazer
 
 ```powershell

@@ -11,7 +11,8 @@ public static class StatusMesociclo
 public static class Fases
 {
     // RN-020 (lista padrão; fases do personal ficam para a F2)
-    public static readonly string[] Padrao = ["hipertrofia", "secar", "manutencao", "forca"];
+    public static readonly string[] Padrao = ["hipertrofia", Secar, "manutencao", "forca"];
+    public const string Secar = "secar";
 }
 
 public static class TiposSemana

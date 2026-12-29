@@ -9,6 +9,7 @@ export const cores = {
   primaria: '#4ADE80',
   textoPrimaria: '#0F1115',
   erro: '#F87171',
+  aviso: '#FBBF24',
 };
 
 export const estilos = StyleSheet.create({

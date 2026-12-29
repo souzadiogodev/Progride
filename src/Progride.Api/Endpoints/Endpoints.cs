@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Academia.Application;
 using Avaliacao.Application;
 using Catalogo.Application;
+using IA.Application;
 using Identidade.Application;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Progressao.Application;
@@ -204,10 +205,40 @@ public static class Endpoints
             try { return await s.EditarAsync(user.UsuarioId(), id, e, ct) is { } r ? Results.Ok(r) : Results.NotFound(); }
             catch (Exception ex) when (ex is ErroValidacao or ArgumentException) { return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest); }
         });
+        g.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal user, ServicoMesociclos s, CancellationToken ct) =>
+        {
+            try { return await s.DescartarRascunhoAsync(user.UsuarioId(), id, ct) ? Results.NoContent() : Results.NotFound(); }
+            catch (ErroValidacao ex) { return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest); }
+        });
         g.MapPost("/{id:guid}/ativar", async (Guid id, ClaimsPrincipal user, ServicoMesociclos s, CancellationToken ct) =>
         {
             try { return await s.AtivarAsync(user.UsuarioId(), id, ct) is { } r ? Results.Ok(r) : Results.NotFound(); }
             catch (ArgumentException e) { return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
+        });
+    }
+
+    /// <summary>M5 / ADR-012: memória e rascunhos do personal com IA, usados pelo Progride.Mcp e pelo Perfil.</summary>
+    public static void MapIA(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/ia").RequireAuthorization();
+        g.MapPost("/acompanhamentos", (ClaimsPrincipal user, ServicoAcompanhamento s, ServicoPerfil perfil, CancellationToken ct) =>
+            Validar(async () => await s.IniciarAsync(user.UsuarioId(), await perfil.ConsentiuSaudeAsync(user.UsuarioId(), ct), ct)));
+        g.MapPost("/acompanhamentos/{id:guid}/encerrar", (Guid id, EncerramentoDto e, ClaimsPrincipal user, ServicoAcompanhamento s, ServicoPerfil perfil, CancellationToken ct) =>
+            ValidarOuNaoEncontrado(async () => await s.EncerrarAsync(user.UsuarioId(), id, e, await perfil.ConsentiuSaudeAsync(user.UsuarioId(), ct), ct)));
+        g.MapPost("/rascunhos", (PedidoRascunho p, ClaimsPrincipal user, ServicoRascunho s, CancellationToken ct) =>
+            Validar(() => s.CriarAsync(user.UsuarioId(), p, ct)));
+        // RN-077: o usuário vê e apaga o que o personal guarda
+        g.MapGet("/memoria", async (ClaimsPrincipal user, ServicoAcompanhamento s, CancellationToken ct) =>
+            Results.Ok(await s.MemoriaAsync(user.UsuarioId(), ct)));
+        g.MapDelete("/memoria/ficha", async (ClaimsPrincipal user, ServicoAcompanhamento s, CancellationToken ct) =>
+        {
+            await s.ApagarFichasAsync(user.UsuarioId(), ct);
+            return Results.NoContent();
+        });
+        g.MapDelete("/memoria/diario", async (ClaimsPrincipal user, ServicoAcompanhamento s, CancellationToken ct) =>
+        {
+            await s.ApagarDiariosAsync(user.UsuarioId(), ct);
+            return Results.NoContent();
         });
     }
 

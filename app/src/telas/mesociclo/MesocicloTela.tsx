@@ -4,12 +4,14 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RotasPrivadas } from '../../../App';
-import { listarMesociclos, obterMesociclo } from '../../api/mesociclos';
+import { descartarRascunho, listarMesociclos, obterMesociclo } from '../../api/mesociclos';
+import { ErroApi } from '../../api/cliente';
 import type { Mesociclo, MesocicloResumo } from '../../api/tipos';
 import { ROTULO_FASE } from '../../editor/rascunho';
 import { faixa, formatarKg, ROTULO_LIMITE } from '../../formato';
 import { cores, estilos } from '../../tema';
 import { Botao } from '../Botao';
+import { AcaoConfirmada } from '../comum/AcaoConfirmada';
 
 type Props = NativeStackScreenProps<RotasPrivadas, 'Mesociclo'>;
 
@@ -24,6 +26,7 @@ export function MesocicloTela({ route, navigation }: Props) {
   const [m, setM] = useState<Mesociclo | null>(null);
   const [semana, setSemana] = useState(1);
   const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   const idPedido = route.params?.id;
 
   useFocusEffect(
@@ -54,6 +57,17 @@ export function MesocicloTela({ route, navigation }: Props) {
   if (erro) return <View style={[estilos.tela, estilos.conteudo]}><Text style={estilos.erro}>{erro}</Text></View>;
   if (!lista) return <View style={[estilos.tela, estilos.conteudo]}><ActivityIndicator color={cores.primaria} /></View>;
 
+  const descartar = async () => {
+    if (!m) return;
+    try {
+      await descartarRascunho(m.id);
+      setAviso(null);
+      // Recarrega a tela no mesociclo ativo.
+      navigation.replace('Mesociclo');
+    } catch (e) {
+      setAviso(e instanceof ErroApi && e.status !== 0 ? e.message : 'Esta função precisa de internet.');
+    }
+  };
   const novoVazio = () => navigation.navigate('EditorMesociclo', { numero: proximoNumero });
   const novoCopia = () => m && navigation.navigate('EditorMesociclo', { copiarDe: m.id, numero: proximoNumero });
 
@@ -76,6 +90,11 @@ export function MesocicloTela({ route, navigation }: Props) {
           {m.status !== 'encerrado' && (
             <Botao titulo="Editar" onPress={() => navigation.navigate('EditorMesociclo', { mesocicloId: m.id })} />
           )}
+
+          {m.status === 'rascunho' && (
+            <AcaoConfirmada rotulo="Descartar rascunho" pergunta="Apagar este rascunho? O treino ativo não muda." confirmar="Apagar" aoConfirmar={descartar} />
+          )}
+          {aviso && <Text style={estilos.erro}>{aviso}</Text>}
 
           <View style={s.linha}>
             {m.semanas.map((w) => (
@@ -131,7 +150,7 @@ export function MesocicloTela({ route, navigation }: Props) {
       {lista.length > 1 &&
         lista.map((x) => (
           <Pressable key={x.id} accessibilityRole="button" style={s.item} onPress={() => navigation.setParams({ id: x.id })}>
-            <Text style={s.nome}>Mês {x.numero} · {ROTULO_FASE[x.fase] ?? x.fase}</Text>
+            <Text style={s.nome}>Mês {x.numero} · {ROTULO_FASE[x.fase] ?? x.fase}{x.origem === 'ia' ? ' · do personal' : ''}</Text>
             <Text style={x.status === 'ativo' ? s.ativo : estilos.rotulo}>{ROTULO_STATUS[x.status]}</Text>
           </Pressable>
         ))}

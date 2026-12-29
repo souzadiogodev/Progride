@@ -7,6 +7,7 @@
     <ProjectReference Include="..\Modules\Avaliacao\Avaliacao.Infrastructure\Avaliacao.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Treino\Treino.Infrastructure\Treino.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Progressao\Progressao.Infrastructure\Progressao.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\IA\IA.Infrastructure\IA.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>

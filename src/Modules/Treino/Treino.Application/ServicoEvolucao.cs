@@ -3,7 +3,7 @@ using Treino.Domain;
 
 namespace Treino.Application;
 
-public record ExercicioTreinadoDto(Guid ExercicioId, string Nome, int Sessoes, DateTimeOffset UltimaEm);
+public record ExercicioTreinadoDto(Guid ExercicioId, string Nome, int Sessoes, DateTimeOffset UltimaEm, bool Estagnado);
 
 public record SerieEvolucaoDto(int NumeroSerie, decimal? CargaKg, int? Reps, int? TempoSeg, string? EsforcoValor);
 
@@ -13,16 +13,14 @@ public record PontoEvolucaoDto(
     decimal? CargaMaxKg, decimal? ForcaEstimadaKg, decimal? VolumeKg, int? RepsMax, int? TempoMaxSeg,
     IReadOnlyList<SerieEvolucaoDto> Series);
 
-public record EvolucaoExercicioDto(Guid ExercicioId, string Nome, IReadOnlyList<PontoEvolucaoDto> Pontos);
+public record EvolucaoExercicioDto(Guid ExercicioId, string Nome, bool Estagnado, IReadOnlyList<PontoEvolucaoDto> Pontos);
 
 /// <summary>Série que conta para a evolução, com o contexto da sessão em que foi feita.</summary>
 public record SerieDaEvolucao(
-    Guid SessaoExecutadaId, DateTimeOffset IniciadaEm, int MesocicloNumero, int SemanaNumero, bool Deload,
+    Guid ExercicioId, Guid SessaoExecutadaId, DateTimeOffset IniciadaEm, int MesocicloNumero, string Fase, int SemanaNumero, bool Deload,
     int NumeroSerie, decimal? CargaKg, int? Reps, int? TempoSeg, string? EsforcoValor);
 
 public record SeriesDoExercicio(Guid ExercicioId, int Series);
-
-public record ExercicioTreinado(Guid ExercicioId, int Sessoes, DateTimeOffset UltimaEm);
 
 /// <summary>
 /// RN-056: só séries realizadas do cliente, com a correção no lugar da original e sem aquecimento,
@@ -30,8 +28,8 @@ public record ExercicioTreinado(Guid ExercicioId, int Sessoes, DateTimeOffset Ul
 /// </summary>
 public interface IRepositorioEvolucao
 {
-    Task<List<ExercicioTreinado>> ExerciciosAsync(Guid clienteId, CancellationToken ct);
-    Task<List<SerieDaEvolucao>> SeriesAsync(Guid clienteId, Guid exercicioId, CancellationToken ct);
+    /// <summary>Sem exercício, as de todos.</summary>
+    Task<List<SerieDaEvolucao>> SeriesAsync(Guid clienteId, Guid? exercicioId, CancellationToken ct);
     Task<List<SeriesDoExercicio>> SeriesDaSemanaAsync(Guid clienteId, Guid mesocicloId, int semana, CancellationToken ct);
 }
 
@@ -43,10 +41,12 @@ public class ServicoEvolucao(IRepositorioEvolucao repo, IConsultaCatalogo catalo
     /// <summary>Exercícios já treinados, do mais recente ao mais antigo.</summary>
     public async Task<IReadOnlyList<ExercicioTreinadoDto>> ExerciciosAsync(Guid clienteId, CancellationToken ct)
     {
-        var treinados = await repo.ExerciciosAsync(clienteId, ct);
-        var nomes = await catalogo.ObterAsync(treinados.Select(t => t.ExercicioId), ct);
-        return treinados
-            .Select(t => new ExercicioTreinadoDto(t.ExercicioId, nomes.GetValueOrDefault(t.ExercicioId)?.Nome ?? SemNome, t.Sessoes, t.UltimaEm))
+        var porExercicio = (await repo.SeriesAsync(clienteId, null, ct)).ToLookup(s => s.ExercicioId);
+        var nomes = await catalogo.ObterAsync(porExercicio.Select(g => g.Key), ct);
+        return porExercicio
+            .Select(g => (Id: g.Key, Treinos: Treinos(g)))
+            .Select(x => new ExercicioTreinadoDto(x.Id, nomes.GetValueOrDefault(x.Id)?.Nome ?? SemNome, x.Treinos.Count,
+                x.Treinos[^1].Ponto.Data, Estagnado(x.Treinos)))
             .OrderByDescending(t => t.UltimaEm).ThenBy(t => t.Nome)
             .ToList();
     }
@@ -57,9 +57,15 @@ public class ServicoEvolucao(IRepositorioEvolucao repo, IConsultaCatalogo catalo
         var series = await repo.SeriesAsync(clienteId, exercicioId, ct);
         if (series.Count == 0) return null;
         var nomes = await catalogo.ObterAsync([exercicioId], ct);
-        var pontos = series.GroupBy(s => s.SessaoExecutadaId).Select(ParaPonto).OrderBy(p => p.Data).ToList();
-        return new EvolucaoExercicioDto(exercicioId, nomes.GetValueOrDefault(exercicioId)?.Nome ?? SemNome, pontos);
+        var treinos = Treinos(series);
+        return new EvolucaoExercicioDto(exercicioId, nomes.GetValueOrDefault(exercicioId)?.Nome ?? SemNome, Estagnado(treinos), treinos.Select(t => t.Ponto).ToList());
     }
+
+    private static List<(PontoEvolucaoDto Ponto, string Fase)> Treinos(IEnumerable<SerieDaEvolucao> series) =>
+        series.GroupBy(s => s.SessaoExecutadaId).Select(g => (Ponto: ParaPonto(g), g.First().Fase)).OrderBy(t => t.Ponto.Data).ToList();
+
+    private static bool Estagnado(List<(PontoEvolucaoDto Ponto, string Fase)> treinos) => Estagnacao.Detectar(treinos
+        .Select(t => new ResultadoDoTreino(t.Ponto.ForcaEstimadaKg ?? t.Ponto.TempoMaxSeg ?? t.Ponto.RepsMax ?? 0, t.Ponto.Deload, t.Fase)).ToList());
 
     private static PontoEvolucaoDto ParaPonto(IGrouping<Guid, SerieDaEvolucao> sessao)
     {
