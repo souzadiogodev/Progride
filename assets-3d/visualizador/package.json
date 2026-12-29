@@ -1,0 +1,15 @@
+{
+  "name": "progride-visualizador-3d",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "montar": "node montar.mjs",
+    "revisao": "node revisao.mjs",
+    "aprovar": "node publicar.mjs aprovar",
+    "publicar": "node publicar.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "three": "^0.180.0"
+  }
+}

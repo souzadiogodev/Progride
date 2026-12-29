@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Progride — conferir animação</title>
+<style>
+  body { margin: 0; background: #0b0c0f; color: #eee; font: 15px system-ui, sans-serif; overflow: hidden; }
+  nav { position: fixed; inset: auto 0 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 14px; }
+  button { background: #23262d; color: inherit; border: 1px solid #3a3f4a; border-radius: 8px; padding: 10px 14px; font: inherit; cursor: pointer; }
+  button:hover, button:focus-visible { border-color: #ff6a2b; }
+</style>
+<nav>
+  <button data-vista="geral">Geral</button><button data-vista="frente">Frente</button>
+  <button data-vista="lado">Lado</button><button data-vista="costas">Costas</button>
+  <button data-vista="pegada">Pegada</button><button data-vista="pes">Pés</button>
+  <button id="velocidade">Velocidade 1×</button><button id="pausa">Pausar</button><button id="musculos">Músculos</button>
+</nav>
+<script type="application/octet-stream" id="glb"><!--GLB--></script>
+<img id="corpo" hidden alt="" src="data:image/png;base64,<!--CORPO-->">
+<script type="application/json" id="vista"><!--VISTA--></script>
+<!--SCRIPT-->
+</html>

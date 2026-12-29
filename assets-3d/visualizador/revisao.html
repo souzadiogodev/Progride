@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revisão das animações</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 0 20px 40px; background: #0b0c10; color: #e8eaed; font: 15px/1.45 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 0; background: #0b0c10; }
+  h1 { margin: 0; font-size: 20px; }
+  #placar { flex: 1; color: #a4a9b3; }
+  main { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+  article { padding: 10px 12px 12px; border: 2px solid #23262e; border-radius: 10px; background: #15171c; }
+  article[data-voto=ok] { border-color: #3c9d5f; } article[data-voto=corrigir] { border-color: #d9822b; }
+  video { display: block; width: 100%; aspect-ratio: 1; border-radius: 6px; background: #000; }
+  h2 { margin: 10px 0 2px; font-size: 16px; } p { margin: 0 0 10px; font-size: 13px; }
+  .principal { color: #ff6a45; } .secundario { color: #f0a040; }
+  .acoes { display: flex; gap: 8px; align-items: center; }
+  button { padding: 8px 12px; border: 1px solid #3a3f4a; border-radius: 6px; background: #23262e; color: inherit; font: inherit; cursor: pointer; }
+  button[aria-pressed=true] { background: #e8eaed; color: #0b0c10; }
+  a { margin-left: auto; color: #8ab4f8; }
+  textarea { width: 100%; margin-top: 10px; padding: 8px; border: 1px solid #3a3f4a; border-radius: 6px; background: #0b0c10; color: inherit; font: inherit; }
+</style>
+</head>
+<body>
+<header><h1>Revisão das animações</h1><span id="placar"></span><button id="copiar">Copiar resultado</button></header>
+<main>
+<!--CARTOES-->
+</main>
+<script>
+const CHAVE = 'progride-revisao';
+const votos = JSON.parse(localStorage.getItem(CHAVE) ?? '{}');
+const cartoes = [...document.querySelectorAll('article')];
+const placar = document.getElementById('placar');
+
+function mostrar() {
+  for (const cartao of cartoes) {
+    const { voto = '', nota = '' } = votos[cartao.dataset.codigo] ?? {};
+    cartao.dataset.voto = voto;
+    for (const b of cartao.querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.voto === voto);
+    const texto = cartao.querySelector('textarea');
+    texto.hidden = voto !== 'corrigir';
+    if (texto.value !== nota) texto.value = nota;
+  }
+  const contar = (v) => cartoes.filter((c) => c.dataset.voto === v).length;
+  placar.textContent = `${contar('ok')} aprovados, ${contar('corrigir')} para corrigir, ${contar('')} sem resposta`;
+}
+function guardar(codigo, mudanca) {
+  votos[codigo] = { ...votos[codigo], ...mudanca };
+  localStorage.setItem(CHAVE, JSON.stringify(votos));
+  mostrar();
+}
+for (const cartao of cartoes) {
+  const { codigo } = cartao.dataset;
+  for (const b of cartao.querySelectorAll('button')) {
+    b.onclick = () => guardar(codigo, { voto: votos[codigo]?.voto === b.dataset.voto ? '' : b.dataset.voto });
+  }
+  cartao.querySelector('textarea').oninput = (e) => guardar(codigo, { nota: e.target.value });
+}
+document.getElementById('copiar').onclick = async (e) => {
+  const linhas = cartoes.map((c) => {
+    const { voto, nota } = votos[c.dataset.codigo] ?? {};
+    const situacao = voto === 'ok' ? 'aprovado' : voto === 'corrigir' ? `corrigir: ${nota || '(sem detalhe)'}` : 'sem resposta';
+    return `${c.dataset.nome}: ${situacao}`;
+  });
+  await navigator.clipboard.writeText(linhas.join('\n'));
+  e.target.textContent = 'Copiado';
+  setTimeout(() => { e.target.textContent = 'Copiar resultado'; }, 1500);
+};
+// Só toca o que está na tela, para não pesar.
+const olho = new IntersectionObserver((itens) => {
+  for (const { target, isIntersecting } of itens) isIntersecting ? target.play().catch(() => {}) : target.pause();
+});
+document.querySelectorAll('video').forEach((v) => olho.observe(v));
+mostrar();
+</script>
+</body>
+</html>

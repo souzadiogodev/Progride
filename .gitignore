@@ -35,3 +35,10 @@ backups/
 Thumbs.db
 .idea/
 .vscode/
+
+# Animações: resultados gerados pelos scripts
+assets-3d/saida/
+__pycache__/
+
+# Copiadas de assets-3d/saida por "npm run publicar"
+app/public/animacoes/
