@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RotasPrivadas } from '../../../App';
-import type { ExercicioPrescrito, SeriePrescrita, SessaoComSeries, Substituto } from '../../api/tipos';
+import type { ExercicioPrescrito, SeriePrescrita, Sessao, SessaoComSeries, Substituto } from '../../api/tipos';
+import { cargaDaTroca } from '../../dominio/cargaDaTroca';
 import type { Degraus } from '../../dominio/degraus';
 import type { SerieLocal } from '../../execucao/armazem';
 import { ultimaVez } from '../../execucao/dadosTreino';
@@ -15,6 +16,8 @@ import { CabecalhoSeries, LinhaSerie } from './LinhaSerie';
 
 type Props = {
   exercicio: ExercicioPrescrito;
+  /** Sessões do mesociclo, para achar a carga planejada do substituto (RN-015A). */
+  sessoes: Sessao[];
   posicao: string;
   semana: number;
   degraus: (tipoEquipamento: string) => Degraus;
@@ -54,6 +57,10 @@ export const CartaoExercicio = memo(function CartaoExercicio(p: Props) {
     [exercicio, substituto],
   );
   const ultima = useMemo(() => ultimaVez(recentes, feito.exercicioId, sessaoExecutadaId), [recentes, feito.exercicioId, sessaoExecutadaId]);
+  const degraus = p.degraus(feito.tipoEquipamento);
+  const cargaInicial = (numeroSerie: number) => (substituto
+    ? cargaDaTroca({ exercicioId: substituto.id, tipoEquipamento: substituto.tipoEquipamento, semana, numeroSerie, sessoes: p.sessoes, ultima, degraus })
+    : undefined);
   const aoRegistrar = useCallback((r: RegistroSerie) => p.aoRegistrar(exercicio, r), [p.aoRegistrar, exercicio]);
 
   // RN-041: a dor fica ligada ao exercício em uso e à última série feita dele, se houver
@@ -108,8 +115,8 @@ export const CartaoExercicio = memo(function CartaoExercicio(p: Props) {
           key={`${s.id}-${feito.exercicioId}`}
           exercicio={feito}
           prescrita={substituto ? { ...s, cargaKg: null } : s}
-          cargaInicial={substituto ? null : undefined}
-          degraus={p.degraus(feito.tipoEquipamento)}
+          cargaInicial={cargaInicial(s.numero)}
+          degraus={degraus}
           ultima={ultima.get(s.numero)}
           registrada={registradas.get(s.id)}
           aoRegistrar={aoRegistrar}

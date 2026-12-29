@@ -22,6 +22,15 @@ export class Degraus {
     this.maximo = i.cargaMaxKg == null ? null : paraCent(i.cargaMaxKg);
   }
 
+  /**
+   * Menor peso de verdade do aparelho; mínimo 0 no perfil quer dizer "não informado".
+   * Na barra livre isso é o peso da própria barra: sem ele no perfil, não dá para sugerir (RN-011).
+   */
+  menor(tipoEquipamento: string): number | null {
+    if (tipoEquipamento === 'barra' && this.minimo === 0 && !this.valores) return null;
+    return this.minimo > 0 && !this.valores ? paraKg(this.minimo) : this.acima(0);
+  }
+
   /** Próximo peso válido estritamente acima. */
   acima(kg: number): number {
     const c = paraCent(kg);

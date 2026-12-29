@@ -14,7 +14,7 @@ type Props = {
   degraus: Degraus;
   ultima: SerieExecutada | undefined;
   registrada: SerieLocal | undefined;
-  /** Carga inicial quando o exercício feito é um substituto (a carga prescrita é de outro equipamento). */
+  /** Só no substituto (RN-015A): a carga prescrita é de outro equipamento. null = sem sugestão. */
   cargaInicial?: number | null;
   aoRegistrar: (r: RegistroSerie) => void;
   aoPular: (p: PuloSerie) => void;
@@ -54,7 +54,7 @@ export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degra
   const usaCarga = exercicio.tipoMedida === 'carga_reps' && exercicio.tipoEquipamento !== 'peso_corporal';
   // RN-035: carga e reps já vêm com o alvo (ou com a última vez, se não houver alvo)
   const [carga, setCarga] = useState(() => {
-    const inicial = cargaInicial !== undefined ? cargaInicial ?? ultima?.cargaKg : prescrita.cargaKg ?? ultima?.cargaKg;
+    const inicial = cargaInicial !== undefined ? cargaInicial : prescrita.cargaKg ?? ultima?.cargaKg;
     return inicial != null ? numeroParaCampo(inicial) : '';
   });
   const [quantidade, setQuantidade] = useState(() => {
@@ -162,7 +162,7 @@ export const LinhaSerie = memo(function LinhaSerie({ exercicio, prescrita, degra
                 aoMudar={setCarga}
                 aoPasso={passoCarga}
                 teclado="decimal-pad"
-                dica={prescrita.cargaKg != null ? `meta ${formatarNumero(prescrita.cargaKg)}` : 'sem meta'}
+                dica={prescrita.cargaKg != null ? `meta ${formatarNumero(prescrita.cargaKg)}` : cargaInicial != null ? 'para começar' : 'sem meta'}
               />
             )}
             <Campo

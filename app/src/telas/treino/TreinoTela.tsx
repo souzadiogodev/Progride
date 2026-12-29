@@ -129,6 +129,7 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, ao
           <CartaoExercicio
             key={ex.id}
             exercicio={ex}
+            sessoes={mesociclo.sessoes}
             posicao={`${i + 1}/${visiveis.length}`}
             semana={semana}
             degraus={degraus}
