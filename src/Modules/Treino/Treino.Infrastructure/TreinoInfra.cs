@@ -12,6 +12,8 @@ public class TreinoDbContext(DbContextOptions<TreinoDbContext> options) : DbCont
 
     public DbSet<Mesociclo> Mesociclos => Set<Mesociclo>();
     public DbSet<SessaoExecutada> SessoesExecutadas => Set<SessaoExecutada>();
+    /// <summary>RN-042A: toda leitura de histórico parte daqui, sem os treinos descartados.</summary>
+    internal IQueryable<SessaoExecutada> SessoesQueContam => SessoesExecutadas.Where(s => s.Status != StatusSessaoExecutada.Descartada);
     public DbSet<SerieExecutada> SeriesExecutadas => Set<SerieExecutada>();
     public DbSet<OcorrenciaDor> OcorrenciasDor => Set<OcorrenciaDor>();
 
@@ -82,7 +84,7 @@ public class TreinoDbContext(DbContextOptions<TreinoDbContext> options) : DbCont
         {
             e.ToTable("sessao_executada", t =>
             {
-                t.HasCheckConstraint("ck_sessao_executada_status", "status IN ('em_andamento','concluida','parcial')");
+                t.HasCheckConstraint("ck_sessao_executada_status", "status IN ('em_andamento','concluida','parcial','descartada')");
                 t.HasCheckConstraint("ck_sessao_executada_semana", "semana_numero BETWEEN 1 AND 16");
             });
             e.Property(x => x.Id).ValueGeneratedNever();
@@ -213,10 +215,10 @@ internal class RepositorioExecucao(TreinoDbContext db) : IRepositorioExecucao
             """, ct) == 1;
 
     public Task<List<SessaoExecutada>> SessoesDesdeAsync(Guid clienteId, DateTimeOffset desde, CancellationToken ct) =>
-        db.SessoesExecutadas.AsNoTracking().Where(s => s.ClienteId == clienteId && s.IniciadaEm >= desde).ToListAsync(ct);
+        db.SessoesQueContam.AsNoTracking().Where(s => s.ClienteId == clienteId && s.IniciadaEm >= desde).ToListAsync(ct);
 
     public Task<List<SessaoExecutada>> SessoesDoMesocicloAsync(Guid clienteId, Guid mesocicloId, CancellationToken ct) =>
-        (from se in db.SessoesExecutadas
+        (from se in db.SessoesQueContam
          join s in db.Set<Sessao>() on se.SessaoId equals s.Id
          where se.ClienteId == clienteId && s.MesocicloId == mesocicloId
          select se).AsNoTracking().ToListAsync(ct);
@@ -237,7 +239,7 @@ internal class RepositorioEvolucao(TreinoDbContext db) : IRepositorioEvolucao
 
     public Task<List<SerieDaEvolucao>> SeriesAsync(Guid clienteId, Guid? exercicioId, CancellationToken ct) =>
         (from s in QueContam()
-         join se in db.SessoesExecutadas on s.SessaoExecutadaId equals se.Id
+         join se in db.SessoesQueContam on s.SessaoExecutadaId equals se.Id
          join sp in db.Set<Sessao>() on se.SessaoId equals sp.Id
          join m in db.Mesociclos on sp.MesocicloId equals m.Id
          where se.ClienteId == clienteId && (exercicioId == null || s.ExercicioId == exercicioId)
@@ -250,7 +252,7 @@ internal class RepositorioEvolucao(TreinoDbContext db) : IRepositorioEvolucao
     public async Task<List<SeriesDoExercicio>> SeriesDaSemanaAsync(Guid clienteId, Guid mesocicloId, int semana, CancellationToken ct)
     {
         var grupos = await (from s in QueContam()
-                            join se in db.SessoesExecutadas on s.SessaoExecutadaId equals se.Id
+                            join se in db.SessoesQueContam on s.SessaoExecutadaId equals se.Id
                             join sp in db.Set<Sessao>() on se.SessaoId equals sp.Id
                             where se.ClienteId == clienteId && sp.MesocicloId == mesocicloId && se.SemanaNumero == semana
                             group s by s.ExercicioId into g

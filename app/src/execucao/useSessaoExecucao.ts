@@ -162,5 +162,11 @@ export function useSessaoExecucao(mesociclo: Mesociclo, sessao: Sessao, semana: 
     return encerrada;
   }, [registradas.size, sessaoExecutada, totalPrescritas]);
 
-  return { sessaoExecutada, registradas, totalPrescritas, registrar, pular, registrarDor, encerrar };
+  /** RN-042A: começado por engano. Vai pela mesma fila das séries, então funciona sem internet. */
+  const descartar = useCallback(async () => {
+    if (!sessaoExecutada || !iniciada.current) return;
+    await armazem.salvarSessao({ ...sessaoExecutada, status: 'descartada', concluidaEm: new Date().toISOString() });
+  }, [sessaoExecutada]);
+
+  return { sessaoExecutada, registradas, totalPrescritas, registrar, pular, registrarDor, encerrar, descartar };
 }

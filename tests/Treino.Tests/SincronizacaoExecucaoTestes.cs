@@ -351,4 +351,70 @@ public class SincronizacaoExecucaoTestes(PostgresFixture pg) : IClassFixture<Pos
         var r = await EnviarAsync(c.ClienteId, new LoteExecucao(null, null, [NovaDor(c, descricao: descricao)]));
         Assert.Equal(CodigosRejeicao.Invalida, Assert.Single(r.Rejeitadas).Codigo);
     }
+
+    // ---- RN-042A: treino começado por engano ----
+
+    private async Task<(int Recentes, int DoMesociclo, int Evolucao, int Mapa)> OndeContaAsync(Cenario c)
+    {
+        await using var db = pg.NovoContexto();
+        var mesociclo = (await db.Mesociclos.AsNoTracking().SingleAsync(m => m.ClienteId == c.ClienteId)).Id;
+        var evolucao = new RepositorioEvolucao(db);
+        return ((await Servico(db).RecentesAsync(c.ClienteId, 30, default)).Count,
+            (await Servico(db).DoMesocicloAsync(c.ClienteId, mesociclo, default)).Count,
+            (await evolucao.SeriesAsync(c.ClienteId, null, default)).Count,
+            (await evolucao.SeriesDaSemanaAsync(c.ClienteId, mesociclo, 1, default)).Count);
+    }
+
+    [Fact]
+    public async Task Treino_descartado_sai_de_todas_as_leituras_e_as_series_ficam_no_banco()
+    {
+        var c = await NovoClienteComMesocicloAsync();
+        var sessao = NovaSessao(c);
+        var serie = NovaSerie(c, sessao);
+        await EnviarAsync(c.ClienteId, new([sessao], [serie]));
+        Assert.Equal((1, 1, 1, 1), await OndeContaAsync(c));
+
+        var descarte = new LoteExecucao([sessao with { Status = StatusSessaoExecutada.Descartada }], []);
+        Assert.Equal([sessao.Id], (await EnviarAsync(c.ClienteId, descarte)).Confirmadas);
+        Assert.Empty((await EnviarAsync(c.ClienteId, descarte)).Rejeitadas); // resposta perdida, reenviado
+
+        Assert.Equal((0, 0, 0, 0), await OndeContaAsync(c));
+        Assert.Single(await SeriesNoBancoAsync(serie.Id));
+    }
+
+    [Fact] // offline: descarte e séries chegam juntos, ou o lote antigo chega depois
+    public async Task Envio_atrasado_nao_traz_o_treino_descartado_de_volta()
+    {
+        var c = await NovoClienteComMesocicloAsync();
+        var sessao = NovaSessao(c);
+        var r = await EnviarAsync(c.ClienteId, new([sessao with { Status = StatusSessaoExecutada.Descartada }], [NovaSerie(c, sessao)]));
+        Assert.Empty(r.Rejeitadas);
+
+        await EnviarAsync(c.ClienteId, new([sessao], [NovaSerie(c, sessao)]));
+        await EnviarAsync(c.ClienteId, new([sessao with { Status = StatusSessaoExecutada.Concluida }], []));
+        Assert.Equal((0, 0, 0, 0), await OndeContaAsync(c));
+    }
+
+    [Theory] // só o que está em andamento pode ser descartado
+    [InlineData(StatusSessaoExecutada.Concluida)]
+    [InlineData(StatusSessaoExecutada.Parcial)]
+    public async Task Treino_encerrado_nao_e_descartado(string status)
+    {
+        var c = await NovoClienteComMesocicloAsync();
+        var sessao = NovaSessao(c, status);
+        await EnviarAsync(c.ClienteId, new([sessao], [NovaSerie(c, sessao)]));
+        await EnviarAsync(c.ClienteId, new([sessao with { Status = StatusSessaoExecutada.Descartada }], []));
+        Assert.Equal((1, 1, 1, 1), await OndeContaAsync(c));
+    }
+
+    [Fact]
+    public async Task Outro_usuario_nao_descarta_o_treino()
+    {
+        var c = await NovoClienteComMesocicloAsync();
+        var sessao = NovaSessao(c);
+        await EnviarAsync(c.ClienteId, new([sessao], [NovaSerie(c, sessao)]));
+        var r = await EnviarAsync(Guid.NewGuid(), new([sessao with { Status = StatusSessaoExecutada.Descartada }], []));
+        Assert.Equal(CodigosRejeicao.NaoEncontrada, Assert.Single(r.Rejeitadas).Codigo);
+        Assert.Equal((1, 1, 1, 1), await OndeContaAsync(c));
+    }
 }

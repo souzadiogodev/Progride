@@ -18,7 +18,7 @@ namespace Treino.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("treino")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -565,7 +565,7 @@ namespace Treino.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_sessao_executada_semana", "semana_numero BETWEEN 1 AND 16");
 
-                            t.HasCheckConstraint("ck_sessao_executada_status", "status IN ('em_andamento','concluida','parcial')");
+                            t.HasCheckConstraint("ck_sessao_executada_status", "status IN ('em_andamento','concluida','parcial','descartada')");
                         });
                 });
 

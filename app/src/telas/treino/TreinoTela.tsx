@@ -10,6 +10,7 @@ import { sincronizador } from '../../execucao/sincronizador';
 import { useSessaoExecucao, type PuloSerie, type RegistroSerie } from '../../execucao/useSessaoExecucao';
 import { cores, estilos } from '../../tema';
 import { Botao } from '../Botao';
+import { AcaoConfirmada } from '../comum/AcaoConfirmada';
 import { CartaoExercicio } from './CartaoExercicio';
 import { IndicadorSync } from './IndicadorSync';
 import { TimerDescanso } from './TimerDescanso';
@@ -27,7 +28,7 @@ function ehUltimoDoSuperset(doDia: ExercicioPrescrito[], exercicio: ExercicioPre
 }
 
 export function TreinoTela({ route, navigation }: Props) {
-  const { dados, degraus } = useDadosTreino();
+  const { dados, degraus, recarregar } = useDadosTreino();
   const mesociclo = dados?.mesociclo;
   const sessao = mesociclo?.sessoes.find((s) => s.id === route.params.sessaoId);
 
@@ -50,6 +51,11 @@ export function TreinoTela({ route, navigation }: Props) {
       recentes={dados.recentes}
       aoEncerrar={(id) => navigation.replace('Resumo', { sessaoExecutadaId: id, sessaoId: sessao.id })}
       aoVoltar={() => navigation.goBack()}
+      aoDescartar={() => {
+        // Recarrega depois do envio: o histórico em memória pode ter séries do treino descartado.
+        void sincronizador.sincronizar().then(recarregar);
+        navigation.goBack();
+      }}
     />
   );
 }
@@ -62,11 +68,12 @@ type PropsExecucao = {
   recentes: SessaoComSeries[];
   aoEncerrar: (sessaoExecutadaId: string) => void;
   aoVoltar: () => void;
+  aoDescartar: () => void;
 };
 
-function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, aoVoltar }: PropsExecucao) {
+function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, aoVoltar, aoDescartar }: PropsExecucao) {
   const insets = useSafeAreaInsets();
-  const { sessaoExecutada, registradas, totalPrescritas, registrar, pular, registrarDor, encerrar } = useSessaoExecucao(mesociclo, sessao, semana);
+  const { sessaoExecutada, registradas, totalPrescritas, registrar, pular, registrarDor, encerrar, descartar } = useSessaoExecucao(mesociclo, sessao, semana);
   const [fimDescanso, setFimDescanso] = useState<number | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [encerrando, setEncerrando] = useState(false);
@@ -100,6 +107,16 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, ao
   );
 
   const pularDescanso = useCallback(() => setFimDescanso(null), []);
+
+  const descartarTreino = async () => {
+    try {
+      await descartar();
+    } catch {
+      setErro('Não foi possível descartar o treino neste aparelho. Tente de novo.');
+      return;
+    }
+    aoDescartar();
+  };
 
   const finalizar = async () => {
     setEncerrando(true);
@@ -149,6 +166,15 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, ao
           {registradas.size} de {totalPrescritas} séries registradas
         </Text>
         <Botao titulo={registradas.size === 0 ? 'Sair sem registrar' : 'Encerrar treino'} onPress={finalizar} carregando={encerrando || !sessaoExecutada} />
+        {registradas.size > 0 && (
+          <AcaoConfirmada
+            rotulo="Descartar treino"
+            pergunta={`Começou o treino errado? ${registradas.size === 1 ? 'A série marcada não vai' : `As ${registradas.size} séries marcadas não vão`} contar no histórico nem nas cargas. Não dá para desfazer.`}
+            confirmar="Descartar"
+            desativado={encerrando}
+            aoConfirmar={descartarTreino}
+          />
+        )}
       </ScrollView>
 
       <View style={[e.timer, { bottom: 16 + insets.bottom }]} pointerEvents="box-none">

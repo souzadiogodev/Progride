@@ -137,7 +137,7 @@ export const armazem: ArmazemExecucao = {
   },
 
   async sessoesEncerradas() {
-    const linhas = await (await banco()).getAllAsync<LinhaSessao>(`SELECT * FROM sessao_executada WHERE status <> 'em_andamento'`);
+    const linhas = await (await banco()).getAllAsync<LinhaSessao>(`SELECT * FROM sessao_executada WHERE status IN ('concluida', 'parcial')`);
     return linhas.map(sessaoDe);
   },
 

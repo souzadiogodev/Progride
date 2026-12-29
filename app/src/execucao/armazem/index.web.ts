@@ -1,4 +1,4 @@
-import type { OcorrenciaDor, SerieExecutada, SessaoExecutada } from '../../api/tipos';
+import { foiFeita, type OcorrenciaDor, type SerieExecutada, type SessaoExecutada } from '../../api/tipos';
 import type { ArmazemExecucao, ContagemFila, DorLocal, SerieLocal, SessaoLocal, StatusSync } from './tipos';
 
 export * from './tipos';
@@ -96,7 +96,7 @@ export const armazem: ArmazemExecucao = {
   },
 
   async sessoesEncerradas() {
-    return [...lerTabelas().sessoes.values()].filter((s) => s.status !== 'em_andamento');
+    return [...lerTabelas().sessoes.values()].filter(foiFeita);
   },
 
   async seriesDaSessao(id) {

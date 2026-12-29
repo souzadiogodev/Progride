@@ -1,5 +1,5 @@
 import { buscarExecucoesRecentes, buscarMesocicloAtivo, buscarPerfilAcademia } from '../api/treino';
-import type { Incremento, Mesociclo, SerieExecutada, Sessao, SessaoComSeries, SessaoExecutada } from '../api/tipos';
+import { foiFeita, type Incremento, type Mesociclo, type SerieExecutada, type Sessao, type SessaoComSeries, type SessaoExecutada } from '../api/tipos';
 import { armazem } from './armazem';
 
 // RN-039E: o mesociclo ativo e o histórico recente ficam em cache para o treino funcionar sem internet.
@@ -51,7 +51,7 @@ export function sessoesFeitasNaSemana(recentes: SessaoComSeries[], locais: Sessa
   const ids = new Set(mesociclo.sessoes.map((s) => s.id));
   return new Set(
     [...recentes.map((r) => r.sessao), ...locais]
-      .filter((s) => s.semanaNumero === semana && ids.has(s.sessaoId) && s.status !== 'em_andamento')
+      .filter((s) => s.semanaNumero === semana && ids.has(s.sessaoId) && foiFeita(s))
       .map((s) => s.sessaoId),
   );
 }

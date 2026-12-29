@@ -6,7 +6,9 @@ public static class StatusSessaoExecutada
     public const string EmAndamento = "em_andamento";
     public const string Concluida = "concluida";
     public const string Parcial = "parcial";
-    public static readonly string[] Todos = [EmAndamento, Concluida, Parcial];
+    /// <summary>RN-042A: começado por engano. Fica no banco, mas não conta em lugar nenhum.</summary>
+    public const string Descartada = "descartada";
+    public static readonly string[] Todos = [EmAndamento, Concluida, Parcial, Descartada];
 }
 
 public static class StatusSerieExecutada
@@ -49,7 +51,7 @@ public class SessaoExecutada
     public DateTimeOffset AtualizadoEm { get; set; } = DateTimeOffset.UtcNow;
 
     /// <summary>
-    /// O status só avança (em_andamento → concluida/parcial). Um lote antigo reenviado
+    /// O status só avança (em_andamento → concluida/parcial/descartada). Um lote antigo reenviado
     /// depois não pode reabrir uma sessão já encerrada. Devolve true se mudou algo.
     /// </summary>
     public bool AtualizarStatus(string status, DateTimeOffset? concluidaEm)

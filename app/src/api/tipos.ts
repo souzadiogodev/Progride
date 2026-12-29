@@ -78,7 +78,11 @@ export type PerfilAcademia = { id: string; nome: string; incrementos: Incremento
 // ---- Execução (ADR-004) ----
 
 export type Sensacao = 'sobrou' | 'apertado' | 'no_talo';
-export type StatusSessaoExecutada = 'em_andamento' | 'concluida' | 'parcial';
+/** 'descartada' = começado por engano, não conta (RN-042A). */
+export type StatusSessaoExecutada = 'em_andamento' | 'concluida' | 'parcial' | 'descartada';
+
+/** RN-042: treino que terminou e conta como feito. */
+export const foiFeita = (s: { status: StatusSessaoExecutada }) => s.status === 'concluida' || s.status === 'parcial';
 export type StatusSerieExecutada = 'realizada' | 'nao_realizada';
 
 export type SessaoExecutada = {
