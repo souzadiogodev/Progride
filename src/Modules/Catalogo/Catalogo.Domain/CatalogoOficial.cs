@@ -5,6 +5,8 @@ namespace Catalogo.Domain;
 
 /// <summary>
 /// Catálogo oficial inicial: exercícios do treino de referência (planilha Mês 4).
+/// Cada variação é um exercício próprio, com carga e histórico separados (RN-015).
+/// O id vem do código: o nome pode mudar, o código nunca, senão o histórico se perde.
 /// Ids determinísticos (derivados do código) para o seed ser idempotente e estável entre ambientes.
 /// </summary>
 public static class CatalogoOficial
@@ -73,12 +75,16 @@ public static class CatalogoOficial
         new("puxada_neutra", "Puxada pegada neutra", "polia", "puxar_vertical", true, ["dorsal"], ["biceps", "trapezio_romboides"]),
         new("desenvolvimento_maquina", "Desenvolvimento na máquina", "maquina", "empurrar_vertical", true, ["deltoide_anterior"], ["deltoide_lateral", "triceps"]),
         new("remada_unilateral_halter", "Remada unilateral com halter", "halter", "puxar_horizontal", true, ["dorsal"], ["biceps", "trapezio_romboides"]),
-        new("crossover", "Crossover / crucifixo / peck deck", "polia", "isolado", false, ["peitoral"], ["deltoide_anterior"], Dicas: "Carga leve, foco na contração."),
+        new("crossover", "Crossover na polia", "polia", "isolado", false, ["peitoral"], ["deltoide_anterior"], Dicas: "Carga leve, foco na contração."),
+        new("crucifixo_halteres", "Crucifixo com halteres", "halter", "isolado", false, ["peitoral"], ["deltoide_anterior"], Dicas: "Cotovelo levemente dobrado, sem mudar o ângulo."),
+        new("peck_deck", "Peck deck", "maquina", "isolado", false, ["peitoral"], ["deltoide_anterior"], Dicas: "Carga leve, foco na contração."),
         new("rosca_polia", "Rosca (bíceps) na polia", "polia", "isolado", false, ["biceps"], ["antebraco"]),
-        new("triceps_escolha", "Tríceps à escolha", "polia", "isolado", false, ["triceps"], []),
+        new("triceps_escolha", "Tríceps na polia (barra reta)", "polia", "isolado", false, ["triceps"], []),
         // Lower + Core
-        new("agachamento_hack", "Agachamento hack ou búlgaro", "maquina", "agachar", true, ["quadriceps", "gluteos"], []),
-        new("hiperextensao_pull_through", "Hiperextensão / pull-through na polia", "polia", "dobradica_quadril", false, ["gluteos", "lombar"], ["isquiotibiais"]),
+        new("agachamento_hack", "Agachamento hack", "maquina", "agachar", true, ["quadriceps", "gluteos"], []),
+        new("agachamento_bulgaro", "Agachamento búlgaro", "halter", "agachar", true, ["quadriceps", "gluteos"], [], Dicas: "Uma perna por vez."),
+        new("hiperextensao_pull_through", "Pull-through na polia", "polia", "dobradica_quadril", false, ["gluteos", "lombar"], ["isquiotibiais"]),
+        new("hiperextensao", "Hiperextensão", "peso_corporal", "dobradica_quadril", false, ["gluteos", "lombar"], ["isquiotibiais"], TiposMedida.Reps, "Suba até alinhar o tronco, sem arquear a lombar."),
         new("cadeira_extensora", "Cadeira extensora", "maquina", "isolado", false, ["quadriceps"], []),
         new("mesa_flexora", "Mesa flexora", "maquina", "isolado", false, ["isquiotibiais"], []),
         new("panturrilha_sentado", "Panturrilha sentado", "maquina", "isolado", false, ["panturrilha"], []),
@@ -100,5 +106,17 @@ public static class CatalogoOficial
         ("desenvolvimento_maquina", "desenvolvimento_halteres", "Mesmo padrão de movimento."),
         ("triceps_polia_corda", "triceps_escolha", "Mesmo músculo."),
         ("rosca_direta", "rosca_polia", "Mesmo músculo."),
+        ("triceps_escolha", "triceps_polia_corda", "Variação de pegada."),
+        ("triceps_escolha", "triceps_frances", "Mesmo músculo."),
+        ("crossover", "peck_deck", "Variação na máquina."),
+        ("crossover", "crucifixo_halteres", "Variação com halteres."),
+        ("peck_deck", "crossover", "Variação na polia."),
+        ("peck_deck", "crucifixo_halteres", "Variação com halteres."),
+        ("crucifixo_halteres", "crossover", "Variação na polia."),
+        ("crucifixo_halteres", "peck_deck", "Variação na máquina."),
+        ("agachamento_hack", "agachamento_bulgaro", "Variação com halteres."),
+        ("agachamento_bulgaro", "agachamento_hack", "Variação na máquina."),
+        ("hiperextensao_pull_through", "hiperextensao", "Variação com o peso do corpo."),
+        ("hiperextensao", "hiperextensao_pull_through", "Variação na polia."),
     ];
 }

@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Modules\Treino\Treino.Application\Treino.Application.csproj" />
     <ProjectReference Include="..\..\src\Modules\Treino\Treino.Infrastructure\Treino.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Catalogo\Catalogo.Infrastructure\Catalogo.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
