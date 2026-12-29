@@ -77,6 +77,9 @@ export function HojeTela({ navigation }: Props) {
       <View style={e.topo}>
         <Text style={estilos.titulo}>Olá, {usuario?.nome.split(' ')[0]}!</Text>
         <View style={e.links}>
+          <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Evolucao')} hitSlop={8}>
+            <Text style={estilos.link}>Evolução</Text>
+          </Pressable>
           <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Mesociclo')} hitSlop={8}>
             <Text style={estilos.link}>Mesociclo</Text>
           </Pressable>
@@ -170,7 +173,7 @@ export function HojeTela({ navigation }: Props) {
 
 const e = StyleSheet.create({
   conteudo: { padding: 20, gap: 12 },
-  topo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  topo: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' },
   links: { flexDirection: 'row', gap: 4 },
   cartao: { backgroundColor: cores.superficie, borderRadius: 16, padding: 16, gap: 6 },
   revisao: { backgroundColor: '#163322', borderColor: cores.primaria, borderWidth: 1, borderRadius: 16, padding: 16, gap: 4 },

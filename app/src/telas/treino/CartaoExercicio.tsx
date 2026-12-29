@@ -86,6 +86,7 @@ export const CartaoExercicio = memo(function CartaoExercicio(p: Props) {
       </View>
       <Text style={e.nome}>{feito.nome}</Text>
       {substituto && <Text style={e.troca}>no lugar de {exercicio.nome}</Text>}
+      <View style={e.atalhos}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Ver ${feito.nome} em 3D`}
@@ -95,6 +96,16 @@ export const CartaoExercicio = memo(function CartaoExercicio(p: Props) {
       >
         <Text style={e.ver3dTexto}>▶ Ver em 3D</Text>
       </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Ver evolução de ${feito.nome}`}
+        hitSlop={8}
+        style={e.ver3d}
+        onPress={() => navigate('EvolucaoExercicio', { exercicioId: feito.exercicioId, nome: feito.nome })}
+      >
+        <Text style={e.ver3dTexto}>Evolução</Text>
+      </Pressable>
+      </View>
 
       <View style={e.chips}>
         {faixa(exercicio) ? <Text style={[e.chip, e.chipMeta]}>🎯 {faixa(exercicio)}</Text> : null}
@@ -144,6 +155,7 @@ const e = StyleSheet.create({
   contadorCompleto: { color: cores.primaria },
   nome: { color: cores.texto, fontSize: 20, fontWeight: '800' },
   troca: { color: cores.primaria, fontSize: 13 },
+  atalhos: { flexDirection: 'row', gap: 20 },
   ver3d: { alignSelf: 'flex-start', paddingVertical: 4 },
   ver3dTexto: { color: cores.primaria, fontSize: 14, fontWeight: '700' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },

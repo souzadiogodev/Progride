@@ -16,7 +16,11 @@ export type Restricao = {
   id: string; grupoMuscularId: string | null; regiao: string | null; descricao: string; orientacao: string | null; status: 'ativa' | 'resolvida';
 };
 export type ExercicioEvitado = { exercicioId: string; motivo: string | null };
-export type Avaliacao = { id: string; data: string; medidas: { pesoKg: number | null } };
+export type Medidas = {
+  pesoKg: number | null; cinturaCm: number | null; barrigaCm: number | null; quadrilCm: number | null;
+  peitoralCm: number | null; bracoCm: number | null; pernaCm: number | null;
+};
+export type Avaliacao = { id: string; data: string; medidas: Medidas };
 
 const enviar = (method: string, corpo?: unknown): RequestInit => ({ method, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
 
@@ -41,4 +45,5 @@ export const evitarExercicio = (id: string) => api<void>(`/academia/exercicios-e
 export const deixarDeEvitar = (id: string) => api<void>(`/academia/exercicios-evitados/${encodeURIComponent(id)}`, enviar('DELETE'));
 
 export const listarAvaliacoes = () => api<Avaliacao[]>('/avaliacoes');
-export const registrarPeso = (pesoKg: number) => api<Avaliacao>('/avaliacoes', enviar('POST', { data: null, medidas: { pesoKg }, observacao: null }));
+export const registrarAvaliacao = (medidas: Partial<Medidas>) => api<Avaliacao>('/avaliacoes', enviar('POST', { data: null, medidas, observacao: null }));
+export const registrarPeso = (pesoKg: number) => registrarAvaliacao({ pesoKg });

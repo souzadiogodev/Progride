@@ -270,7 +270,7 @@ export function SecaoEvitados() {
   );
 }
 
-/** RN-052 (só o peso; medidas e gráficos entram no M3). */
+/** RN-052 (só o peso; medidas e gráficos ficam na Evolução, T10). */
 export function SecaoPeso() {
   const { usuario } = useAuth();
   const { valor, setValor, erro, ocupado, executar } = usePedido(listarAvaliacoes);

@@ -219,6 +219,13 @@ public static class Endpoints
             Validar(() => s.ReceberLoteAsync(user.UsuarioId(), lote, ct)));
         g.MapGet("/recentes", async (int? dias, ClaimsPrincipal user, ServicoExecucao s, CancellationToken ct) =>
             Results.Ok(await s.RecentesAsync(user.UsuarioId(), dias ?? 30, ct)));
+
+        // T10 / RN-056
+        var evolucao = app.MapGroup("/treino/evolucao").RequireAuthorization();
+        evolucao.MapGet("/", async (ClaimsPrincipal user, ServicoEvolucao s, CancellationToken ct) =>
+            Results.Ok(await s.ExerciciosAsync(user.UsuarioId(), ct)));
+        evolucao.MapGet("/{exercicioId:guid}", async (Guid exercicioId, ClaimsPrincipal user, ServicoEvolucao s, CancellationToken ct) =>
+            await s.DoExercicioAsync(user.UsuarioId(), exercicioId, ct) is { } r ? Results.Ok(r) : Results.NotFound());
     }
 
     private const int MotivoMax = 200;

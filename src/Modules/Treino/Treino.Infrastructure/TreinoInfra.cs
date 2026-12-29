@@ -219,6 +219,38 @@ internal class RepositorioExecucao(TreinoDbContext db) : IRepositorioExecucao
     public Task SalvarAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }
 
+internal class RepositorioEvolucao(TreinoDbContext db) : IRepositorioEvolucao
+{
+    /// <summary>RN-056. Série prescrita apagada numa edição não tem mais tipo: conta como trabalho.</summary>
+    private IQueryable<SerieExecutada> QueContam() => db.SeriesExecutadas.AsNoTracking().Where(s =>
+        s.Status == StatusSerieExecutada.Realizada
+        && !db.SeriesExecutadas.Any(c => c.CorrigeSerieId == s.Id)
+        && !db.Set<SeriePrescrita>().Any(p => p.Id == s.SeriePrescritaId && p.TipoSerie == TiposSerie.Aquecimento));
+
+    public async Task<List<ExercicioTreinado>> ExerciciosAsync(Guid clienteId, CancellationToken ct)
+    {
+        var grupos = await (from s in QueContam()
+                            join se in db.SessoesExecutadas on s.SessaoExecutadaId equals se.Id
+                            where se.ClienteId == clienteId
+                            group se by s.ExercicioId into g
+                            select new { g.Key, Sessoes = g.Select(x => x.Id).Distinct().Count(), Ultima = g.Max(x => x.IniciadaEm) })
+            .ToListAsync(ct);
+        return grupos.Select(g => new ExercicioTreinado(g.Key, g.Sessoes, g.Ultima)).ToList();
+    }
+
+    public Task<List<SerieDaEvolucao>> SeriesAsync(Guid clienteId, Guid exercicioId, CancellationToken ct) =>
+        (from s in QueContam()
+         join se in db.SessoesExecutadas on s.SessaoExecutadaId equals se.Id
+         join sp in db.Set<Sessao>() on se.SessaoId equals sp.Id
+         join m in db.Mesociclos on sp.MesocicloId equals m.Id
+         where se.ClienteId == clienteId && s.ExercicioId == exercicioId
+         select new SerieDaEvolucao(
+             se.Id, se.IniciadaEm, m.Numero, se.SemanaNumero,
+             db.Set<Semana>().Any(w => w.MesocicloId == m.Id && w.Numero == se.SemanaNumero && w.Tipo == TiposSemana.Deload),
+             s.NumeroSerie, s.CargaKg, s.Reps, s.TempoSeg, s.EsforcoValor))
+        .ToListAsync(ct);
+}
+
 public static class DependencyInjection
 {
     public static IServiceCollection AddModuloTreino(this IServiceCollection services, IConfiguration config)
@@ -230,6 +262,8 @@ public static class DependencyInjection
         services.AddScoped<ServicoMesociclos>();
         services.AddScoped<IRepositorioExecucao, RepositorioExecucao>();
         services.AddScoped<ServicoExecucao>();
+        services.AddScoped<IRepositorioEvolucao, RepositorioEvolucao>();
+        services.AddScoped<ServicoEvolucao>();
         services.AddScoped<ITreinoParaProgressao, PortaProgressao>();
         return services;
     }
