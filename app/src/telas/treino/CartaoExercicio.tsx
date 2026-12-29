@@ -1,5 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RotasPrivadas } from '../../../App';
 import type { ExercicioPrescrito, SeriePrescrita, SessaoComSeries, Substituto } from '../../api/tipos';
 import type { Degraus } from '../../dominio/degraus';
 import type { SerieLocal } from '../../execucao/armazem';
@@ -33,6 +36,7 @@ function substitutoEmUso(e: ExercicioPrescrito, series: SeriePrescrita[], regist
 
 export const CartaoExercicio = memo(function CartaoExercicio(p: Props) {
   const { exercicio, semana, recentes, sessaoExecutadaId, registradas } = p;
+  const { navigate } = useNavigation<NativeStackNavigationProp<RotasPrivadas>>();
   const series = useMemo(() => exercicio.series.filter((s) => s.semana === semana), [exercicio.series, semana]);
   const [substituto, setSubstituto] = useState<Substituto | null>(null);
 
@@ -75,6 +79,15 @@ export const CartaoExercicio = memo(function CartaoExercicio(p: Props) {
       </View>
       <Text style={e.nome}>{feito.nome}</Text>
       {substituto && <Text style={e.troca}>no lugar de {exercicio.nome}</Text>}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Ver ${feito.nome} em 3D`}
+        hitSlop={8}
+        style={e.ver3d}
+        onPress={() => navigate('Demonstracao', { exercicioId: feito.exercicioId, nome: feito.nome })}
+      >
+        <Text style={e.ver3dTexto}>▶ Ver em 3D</Text>
+      </Pressable>
 
       <View style={e.chips}>
         {faixa(exercicio) ? <Text style={[e.chip, e.chipMeta]}>🎯 {faixa(exercicio)}</Text> : null}
@@ -124,6 +137,8 @@ const e = StyleSheet.create({
   contadorCompleto: { color: cores.primaria },
   nome: { color: cores.texto, fontSize: 20, fontWeight: '800' },
   troca: { color: cores.primaria, fontSize: 13 },
+  ver3d: { alignSelf: 'flex-start', paddingVertical: 4 },
+  ver3dTexto: { color: cores.primaria, fontSize: 14, fontWeight: '700' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
   chip: { color: cores.texto, backgroundColor: cores.superficie, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, fontSize: 13, overflow: 'hidden' },
   chipMeta: { backgroundColor: '#163322', color: cores.primaria, fontWeight: '700' },

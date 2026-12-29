@@ -8,7 +8,11 @@ PC (Docker) ← Cloudflare Tunnel nomeado `progride` ← `https://progride.nsisi
 
 ## Publicar uma nova versão do app web
 
+As animações 3D não ficam no git: `npm run publicar` copia as aprovadas de `assets-3d/saida` para `app/public/animacoes`.
+Mudou o `deploy/nginx.conf`? Termine com `docker compose restart web`.
+
 ```powershell
+cd assets-3d/visualizador; npm run publicar; cd ../..
 cd app
 $env:EXPO_PUBLIC_API_URL="https://progride.nsisistemas.com.br/api"; npx expo export --platform web
 cd ..

@@ -7,6 +7,7 @@ import { LoginTela } from './src/telas/LoginTela';
 import { CadastroTela } from './src/telas/CadastroTela';
 import { HojeTela } from './src/telas/HojeTela';
 import { TreinoTela } from './src/telas/treino/TreinoTela';
+import { DemonstracaoTela } from './src/telas/treino/DemonstracaoTela';
 import { ResumoTela } from './src/telas/treino/ResumoTela';
 import { RevisaoProgressaoTela } from './src/telas/progressao/RevisaoProgressaoTela';
 import { MesocicloTela } from './src/telas/mesociclo/MesocicloTela';
@@ -23,6 +24,8 @@ export type RotasPrivadas = {
   Perfil: undefined;
   Conta: undefined;
   Treino: { sessaoId: string; semana: number };
+  /** T05: demonstração 3D do exercício em uso. */
+  Demonstracao: { exercicioId: string; nome: string };
   Resumo: { sessaoExecutadaId: string; sessaoId: string };
   Mesociclo: { id?: string } | undefined;
   /** mesocicloId = editar; copiarDe = novo a partir de outro; nenhum = novo vazio. */
@@ -67,6 +70,7 @@ function Rotas() {
         <Privada.Screen name="Perfil" component={PerfilTela} />
         <Privada.Screen name="Conta" component={ContaTela} />
         <Privada.Screen name="Treino" component={TreinoTela} />
+        <Privada.Screen name="Demonstracao" component={DemonstracaoTela} />
         <Privada.Screen name="Resumo" component={ResumoTela} options={{ gestureEnabled: false }} />
         <Privada.Screen name="Mesociclo" component={MesocicloTela} />
         <Privada.Screen name="EditorMesociclo" component={EditorMesocicloTela} />
