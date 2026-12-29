@@ -20,6 +20,8 @@ public record SerieDaEvolucao(
     Guid SessaoExecutadaId, DateTimeOffset IniciadaEm, int MesocicloNumero, int SemanaNumero, bool Deload,
     int NumeroSerie, decimal? CargaKg, int? Reps, int? TempoSeg, string? EsforcoValor);
 
+public record SeriesDoExercicio(Guid ExercicioId, int Series);
+
 public record ExercicioTreinado(Guid ExercicioId, int Sessoes, DateTimeOffset UltimaEm);
 
 /// <summary>
@@ -30,6 +32,7 @@ public interface IRepositorioEvolucao
 {
     Task<List<ExercicioTreinado>> ExerciciosAsync(Guid clienteId, CancellationToken ct);
     Task<List<SerieDaEvolucao>> SeriesAsync(Guid clienteId, Guid exercicioId, CancellationToken ct);
+    Task<List<SeriesDoExercicio>> SeriesDaSemanaAsync(Guid clienteId, Guid mesocicloId, int semana, CancellationToken ct);
 }
 
 /// <summary>T10: evolução por exercício, atravessando os mesociclos (RN-056).</summary>

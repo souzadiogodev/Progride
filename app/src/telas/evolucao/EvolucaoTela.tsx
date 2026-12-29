@@ -8,13 +8,14 @@ import { cores, estilos } from '../../tema';
 import { Chip } from '../comum/Chip';
 import { usePedido } from '../perfil/usePedido';
 import { Corpo } from './Corpo';
+import { Musculos } from './Musculos';
 
 type Props = NativeStackScreenProps<RotasPrivadas, 'Evolucao'>;
 
-/** T10 · Evolução: por exercício (RN-056) e do corpo (RN-054). */
+/** T10 · Evolução: por exercício (RN-056), por músculo (RN-057) e do corpo (RN-054). */
 export function EvolucaoTela({ navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const [aba, setAba] = useState<'exercicios' | 'corpo'>('exercicios');
+  const [aba, setAba] = useState<'exercicios' | 'musculos' | 'corpo'>('exercicios');
 
   return (
     <View style={[estilos.tela, { paddingTop: insets.top }]}>
@@ -25,9 +26,12 @@ export function EvolucaoTela({ navigation }: Props) {
         <Text accessibilityRole="header" style={e.titulo}>Evolução</Text>
         <View style={e.linha}>
           <Chip rotulo="Exercícios" ativo={aba === 'exercicios'} onPress={() => setAba('exercicios')} />
+          <Chip rotulo="Músculos" ativo={aba === 'musculos'} onPress={() => setAba('musculos')} />
           <Chip rotulo="Corpo" ativo={aba === 'corpo'} onPress={() => setAba('corpo')} />
         </View>
-        {aba === 'corpo' ? <Corpo /> : <Exercicios abrir={(exercicioId, nome) => navigation.navigate('EvolucaoExercicio', { exercicioId, nome })} />}
+        {aba === 'exercicios' && <Exercicios abrir={(exercicioId, nome) => navigation.navigate('EvolucaoExercicio', { exercicioId, nome })} />}
+        {aba === 'musculos' && <Musculos />}
+        {aba === 'corpo' && <Corpo />}
       </ScrollView>
     </View>
   );

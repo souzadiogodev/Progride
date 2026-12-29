@@ -21,12 +21,25 @@ export type EvolucaoExercicio = { exercicioId: string; nome: string; pontos: Pon
 
 export const listarTreinados = () => api<ExercicioTreinado[]>('/treino/evolucao');
 
-/** Sem pontos quando o exercício ainda não foi feito. */
-export async function obterEvolucao(exercicioId: string): Promise<PontoEvolucao[]> {
+export type ExercicioDoGrupo = { exercicioId: string; nome: string; series: number; principal: boolean };
+export type GrupoTrabalhado = { grupoMuscularId: string; nome: string; series: number; exercicios: ExercicioDoGrupo[] };
+/** RN-057: todos os grupos, do mais treinado ao sem treino. */
+export type MapaMuscular = { mesocicloNumero: number; semana: number; semanasTotal: number; grupos: GrupoTrabalhado[] };
+
+/** Sem número, a semana de hoje. null quando não há mesociclo ativo. */
+export const obterMapaMuscular = (semana: number | null) =>
+  ouNada(api<MapaMuscular>(`/treino/evolucao/mapa-muscular${semana == null ? '' : `?semana=${semana}`}`));
+
+async function ouNada<T>(pedido: Promise<T>): Promise<T | null> {
   try {
-    return (await api<EvolucaoExercicio>(`/treino/evolucao/${encodeURIComponent(exercicioId)}`)).pontos;
+    return await pedido;
   } catch (e) {
-    if (e instanceof ErroApi && e.status === 404) return [];
+    if (e instanceof ErroApi && e.status === 404) return null;
     throw e;
   }
+}
+
+/** Sem pontos quando o exercício ainda não foi feito. */
+export async function obterEvolucao(exercicioId: string): Promise<PontoEvolucao[]> {
+  return (await ouNada(api<EvolucaoExercicio>(`/treino/evolucao/${encodeURIComponent(exercicioId)}`)))?.pontos ?? [];
 }

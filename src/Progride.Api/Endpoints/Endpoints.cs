@@ -224,6 +224,8 @@ public static class Endpoints
         var evolucao = app.MapGroup("/treino/evolucao").RequireAuthorization();
         evolucao.MapGet("/", async (ClaimsPrincipal user, ServicoEvolucao s, CancellationToken ct) =>
             Results.Ok(await s.ExerciciosAsync(user.UsuarioId(), ct)));
+        evolucao.MapGet("/mapa-muscular", async (int? semana, ClaimsPrincipal user, ServicoMapaMuscular s, CancellationToken ct) =>
+            await s.DaSemanaAsync(user.UsuarioId(), semana, ct) is { } r ? Results.Ok(r) : Results.NotFound()); // RN-057
         evolucao.MapGet("/{exercicioId:guid}", async (Guid exercicioId, ClaimsPrincipal user, ServicoEvolucao s, CancellationToken ct) =>
             await s.DoExercicioAsync(user.UsuarioId(), exercicioId, ct) is { } r ? Results.Ok(r) : Results.NotFound());
     }

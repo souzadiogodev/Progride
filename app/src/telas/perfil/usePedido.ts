@@ -12,6 +12,7 @@ export function usePedido<T>(buscar: () => Promise<T>) {
 
   useEffect(() => {
     let ativo = true;
+    setErro(null);
     buscar().then((v) => ativo && setValor(v), (e) => ativo && setErro(mensagem(e)));
     return () => {
       ativo = false;

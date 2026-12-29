@@ -249,6 +249,18 @@ internal class RepositorioEvolucao(TreinoDbContext db) : IRepositorioEvolucao
              db.Set<Semana>().Any(w => w.MesocicloId == m.Id && w.Numero == se.SemanaNumero && w.Tipo == TiposSemana.Deload),
              s.NumeroSerie, s.CargaKg, s.Reps, s.TempoSeg, s.EsforcoValor))
         .ToListAsync(ct);
+
+    public async Task<List<SeriesDoExercicio>> SeriesDaSemanaAsync(Guid clienteId, Guid mesocicloId, int semana, CancellationToken ct)
+    {
+        var grupos = await (from s in QueContam()
+                            join se in db.SessoesExecutadas on s.SessaoExecutadaId equals se.Id
+                            join sp in db.Set<Sessao>() on se.SessaoId equals sp.Id
+                            where se.ClienteId == clienteId && sp.MesocicloId == mesocicloId && se.SemanaNumero == semana
+                            group s by s.ExercicioId into g
+                            select new { g.Key, Series = g.Count() })
+            .ToListAsync(ct);
+        return grupos.Select(g => new SeriesDoExercicio(g.Key, g.Series)).ToList();
+    }
 }
 
 public static class DependencyInjection
@@ -264,6 +276,7 @@ public static class DependencyInjection
         services.AddScoped<ServicoExecucao>();
         services.AddScoped<IRepositorioEvolucao, RepositorioEvolucao>();
         services.AddScoped<ServicoEvolucao>();
+        services.AddScoped<ServicoMapaMuscular>();
         services.AddScoped<ITreinoParaProgressao, PortaProgressao>();
         return services;
     }
