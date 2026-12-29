@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RotasPrivadas } from '../../../App';
@@ -49,7 +49,7 @@ export function TreinoTela({ route, navigation }: Props) {
       degraus={degraus}
       recentes={dados.recentes}
       aoEncerrar={(id) => navigation.replace('Resumo', { sessaoExecutadaId: id, sessaoId: sessao.id })}
-      aoSairSemRegistrar={() => navigation.goBack()}
+      aoVoltar={() => navigation.goBack()}
     />
   );
 }
@@ -61,10 +61,10 @@ type PropsExecucao = {
   degraus: (tipoEquipamento: string) => Degraus;
   recentes: SessaoComSeries[];
   aoEncerrar: (sessaoExecutadaId: string) => void;
-  aoSairSemRegistrar: () => void;
+  aoVoltar: () => void;
 };
 
-function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, aoSairSemRegistrar }: PropsExecucao) {
+function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, aoVoltar }: PropsExecucao) {
   const insets = useSafeAreaInsets();
   const { sessaoExecutada, registradas, totalPrescritas, registrar, pular, registrarDor, encerrar } = useSessaoExecucao(mesociclo, sessao, semana);
   const [fimDescanso, setFimDescanso] = useState<number | null>(null);
@@ -105,12 +105,16 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, ao
     setEncerrando(true);
     const encerrada = await encerrar();
     if (encerrada) aoEncerrar(encerrada.id);
-    else aoSairSemRegistrar();
+    else aoVoltar();
   };
 
   return (
     <View style={[estilos.tela, { paddingTop: insets.top }]}>
       <View style={e.topo}>
+        {/* Voltar não encerra: sem série nada foi gravado; com série, o treino fica em andamento na tela Hoje. */}
+        <Pressable accessibilityRole="button" onPress={aoVoltar} hitSlop={8} style={e.voltar}>
+          <Text style={estilos.link}>‹ Voltar</Text>
+        </Pressable>
         <Text style={e.titulo}>
           {sessao.nome} · Semana {semana}
         </Text>
@@ -144,7 +148,7 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, ao
         <Text style={e.progresso}>
           {registradas.size} de {totalPrescritas} séries registradas
         </Text>
-        <Botao titulo="Encerrar treino" onPress={finalizar} carregando={encerrando || !sessaoExecutada} />
+        <Botao titulo={registradas.size === 0 ? 'Sair sem registrar' : 'Encerrar treino'} onPress={finalizar} carregando={encerrando || !sessaoExecutada} />
       </ScrollView>
 
       <View style={[e.timer, { bottom: 16 + insets.bottom }]} pointerEvents="box-none">
@@ -157,6 +161,7 @@ function Execucao({ mesociclo, sessao, semana, degraus, recentes, aoEncerrar, ao
 const e = StyleSheet.create({
   topo: { paddingHorizontal: 16, paddingVertical: 12, borderBottomColor: cores.borda, borderBottomWidth: 1, gap: 4 },
   titulo: { color: cores.texto, fontSize: 20, fontWeight: '700' },
+  voltar: { alignSelf: 'flex-start' },
   lista: { padding: 16, gap: 16 },
   deload: { color: cores.texto, backgroundColor: '#1E293B', borderRadius: 12, padding: 12 },
   progresso: { color: cores.textoSuave, textAlign: 'center' },
