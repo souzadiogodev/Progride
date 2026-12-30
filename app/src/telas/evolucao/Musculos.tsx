@@ -1,12 +1,13 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { obterMapaMuscular, type GrupoTrabalhado } from '../../api/evolucao';
+import { obterDados } from '../../api/perfil';
 import { formatarNumero } from '../../formato';
 import { cores, estilos } from '../../tema';
 import { Chip } from '../comum/Chip';
 import { usePedido } from '../perfil/usePedido';
 import { DesenhoCorpo } from './DesenhoCorpo';
-import { CORPO_COSTAS, CORPO_FRENTE } from './musculosDoCorpo';
+import { corpoDe } from './musculosDoCorpo';
 
 /** Um tom só, do mais apagado ao mais forte. Informativo: não diz se é pouco ou muito (RN-057). */
 const FAIXAS = [
@@ -25,11 +26,15 @@ export function Musculos() {
   // Embrulhado para separar "ainda carregando" de "não há mesociclo ativo".
   const { valor, erro } = usePedido(useCallback(async () => ({ mapa: await obterMapaMuscular(semana) }), [semana]));
   const mapa = valor?.mapa;
+  const perfil = usePedido(obterDados);
+  const corpo = corpoDe(perfil.valor?.sexo);
 
   const corPorGrupo = useMemo(() => new Map(mapa?.grupos.map((g) => [g.grupoMuscularId, corDe(g.series)])), [mapa]);
   const cor = useCallback((id: string) => corPorGrupo.get(id) ?? cores.borda, [corPorGrupo]);
   const alternar = useCallback((id: string) => setEscolhido((atual) => (atual === id ? null : id)), []);
 
+  // Espera o perfil para o desenho não trocar na frente da pessoa; se ele falhar, o mapa aparece assim mesmo.
+  if (!erro && !perfil.valor && !perfil.erro) return <ActivityIndicator color={cores.primaria} />;
   if (!valor) return erro ? <Text style={estilos.erro}>{erro}</Text> : <ActivityIndicator color={cores.primaria} />;
   if (!mapa) return <Text style={estilos.subtitulo}>O mapa mostra a semana do mesociclo ativo, e você não tem nenhum agora.</Text>;
 
@@ -52,10 +57,10 @@ export function Musculos() {
         <View style={e.cartao}>
           <View style={e.corpos}>
             <View style={e.corpo}>
-              <DesenhoCorpo formas={CORPO_FRENTE} inicioX={0} descricao="Corpo de frente. Os números estão na lista abaixo." cor={cor} escolhido={escolhido} aoTocar={alternar} />
+              <DesenhoCorpo lado={corpo.frente} descricao="Corpo de frente. Os números estão na lista abaixo." cor={cor} escolhido={escolhido} aoTocar={alternar} />
             </View>
             <View style={e.corpo}>
-              <DesenhoCorpo formas={CORPO_COSTAS} inicioX={724} descricao="Corpo de costas. Os números estão na lista abaixo." cor={cor} escolhido={escolhido} aoTocar={alternar} />
+              <DesenhoCorpo lado={corpo.costas} descricao="Corpo de costas. Os números estão na lista abaixo." cor={cor} escolhido={escolhido} aoTocar={alternar} />
             </View>
           </View>
           <View style={[e.linha, e.legenda]}>

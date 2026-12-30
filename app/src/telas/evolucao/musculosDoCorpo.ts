@@ -1,4 +1,6 @@
 import { bodyBack } from 'react-native-body-highlighter/dist/assets/bodyBack';
+import { bodyFemaleBack } from 'react-native-body-highlighter/dist/assets/bodyFemaleBack';
+import { bodyFemaleFront } from 'react-native-body-highlighter/dist/assets/bodyFemaleFront';
 import { bodyFront } from 'react-native-body-highlighter/dist/assets/bodyFront';
 
 // Desenho do corpo: react-native-body-highlighter (MIT). Só os traços; as cores e os toques são nossos,
@@ -26,6 +28,11 @@ type Grupo = keyof typeof GRUPOS;
 
 export type Forma = { d: string; grupoId: string | null; /** Só o pedaço entre estes dois x. */ faixa?: [number, number] };
 
+/** Só a parte com desenho; todos os quadros têm a mesma proporção (1 por 2). */
+export type Quadro = { x: number; y: number; largura: number; altura: number };
+export type LadoDoCorpo = { formas: Forma[]; quadro: Quadro };
+export type DesenhoDoCorpo = { frente: LadoDoCorpo; costas: LadoDoCorpo };
+
 type Peca = (typeof bodyFront)[number];
 type Lado = 'left' | 'right' | 'common';
 
@@ -39,8 +46,10 @@ const COSTAS: Partial<Record<string, Grupo>> = {
 };
 /** As três peças do alto das costas: sobre a escápula, dorsal e redondo (que puxa junto com o dorsal). */
 const ALTO_DAS_COSTAS: Grupo[] = ['trapezio_romboides', 'dorsal', 'dorsal'];
+/** No corpo feminino o ombro de frente já vem em duas peças: a de fora e a de dentro. */
+const OMBRO_FEMININO: Grupo[] = ['deltoide_lateral', 'deltoide_anterior'];
 
-/** O ombro de frente é um desenho só: a metade de fora é o deltoide lateral, a de dentro o anterior. */
+/** No corpo masculino o ombro de frente é um desenho só: a metade de fora é o deltoide lateral, a de dentro o anterior. */
 const CORTE_DO_OMBRO = { left: 232, right: 494 };
 const FIM = 1448;
 
@@ -49,11 +58,26 @@ const formas = (pecas: Peca[], montar: (slug: string, lado: Lado, d: string, i: 
 
 const idDe = (grupo: Grupo | undefined) => (grupo ? GRUPOS[grupo] : null);
 
-export const CORPO_FRENTE = formas(bodyFront, (slug, lado, d) => {
+const frenteMasculina = formas(bodyFront, (slug, lado, d) => {
   if (slug !== 'deltoids' || lado === 'common') return [{ d, grupoId: idDe(FRENTE[slug]) }];
   const corte = CORTE_DO_OMBRO[lado];
   const [antes, depois] = lado === 'left' ? [GRUPOS.deltoide_lateral, GRUPOS.deltoide_anterior] : [GRUPOS.deltoide_anterior, GRUPOS.deltoide_lateral];
   return [{ d, grupoId: antes, faixa: [0, corte - 2] }, { d, grupoId: depois, faixa: [corte + 2, FIM] }];
 });
 
-export const CORPO_COSTAS = formas(bodyBack, (slug, _, d, i) => [{ d, grupoId: idDe(slug === 'upper-back' ? ALTO_DAS_COSTAS[i] : COSTAS[slug]) }]);
+const frenteFeminina = formas(bodyFemaleFront, (slug, _, d, i) => [{ d, grupoId: idDe(slug === 'deltoids' ? OMBRO_FEMININO[i] : FRENTE[slug]) }]);
+
+const costas = (pecas: Peca[]) =>
+  formas(pecas, (slug, _, d, i) => [{ d, grupoId: idDe(slug === 'upper-back' ? ALTO_DAS_COSTAS[i] : COSTAS[slug]) }]);
+
+const MASCULINO: DesenhoDoCorpo = {
+  frente: { formas: frenteMasculina, quadro: { x: 44, y: 84, largura: 636, altura: 1272 } },
+  costas: { formas: costas(bodyBack), quadro: { x: 768, y: 84, largura: 636, altura: 1272 } },
+};
+const FEMININO: DesenhoDoCorpo = {
+  frente: { formas: frenteFeminina, quadro: { x: -40, y: -6, largura: 720, altura: 1440 } },
+  costas: { formas: costas(bodyFemaleBack), quadro: { x: 783, y: -6, largura: 720, altura: 1440 } },
+};
+
+/** RN-057: o desenho segue o sexo do perfil; sem essa informação, o masculino. */
+export const corpoDe = (sexo: string | null | undefined) => (sexo === 'feminino' ? FEMININO : MASCULINO);
